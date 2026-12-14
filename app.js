@@ -1,5 +1,5 @@
 const { roles, dateAt, min, end, summarize } = OPS_DATA
-const { menus, menuNames, exposureOnly, describeFeature } = OPS_CATALOG
+const { menus, menuNames, assignmentTypes, describeFeature } = OPS_CATALOG
 const number = new Intl.NumberFormat('zh-CN')
 const format = value => number.format(value)
 const percent = (value, total) => total ? (value / total * 100).toFixed(1) + '%' : '—'
@@ -8,9 +8,9 @@ const $ = selector => document.querySelector(selector)
 const $$ = selector => [...document.querySelectorAll(selector)]
 
 const viewNames = {
-  overview: { label: '访问概览', title: '运营看板', description: '查看教师端和学生端的访问与核心功能使用情况。', icon: 'dashboard' },
-  pages: { label: '页面分析', description: '按实际菜单查看两端页面访问与有效曝光。', icon: 'pages' },
-  features: { label: '功能分析', description: '按所属页面查看按钮曝光、点击与业务结果。', icon: 'activity' }
+  overview: { label: '访问概览', title: '运营看板', description: '查看本期 P0 范围内的页面访问、曝光和功能使用。', icon: 'dashboard' },
+  pages: { label: '页面分析', description: '按菜单和业务入口查看页面、页签与抽屉曝光。', icon: 'pages' },
+  features: { label: '功能分析', description: '按所在位置查看按钮曝光、点击与业务结果。', icon: 'activity' }
 }
 const visitedViews = new Set(['overview'])
 
@@ -30,6 +30,7 @@ const state = {
   metric: 'pv',
   pageQuery: '',
   pageKind: '',
+  vocabularyExpanded: true,
   featureQuery: '',
   featurePage: '',
   pageSort: { key: null, direction: -1 },
@@ -262,7 +263,7 @@ const pageColumns = [
   ['exposure', '有效曝光'], ['exposureRate', '曝光率']
 ]
 const featureColumns = [
-  ['label', '核心功能'], ['page', '所属页面'], ['role', '访问端'], ['exposed', '曝光人数'],
+  ['label', '核心功能'], ['page', '所在位置'], ['role', '访问端'], ['exposed', '曝光人数'],
   ['click', '点击量'], ['clicked', '点击人数'], ['ctr', '点击率'], ['success', '成功次数']
 ]
 const pageColumnsCompact = [['name', '页面'], ...pageColumns.filter(([key]) => ['role', 'pv', 'exposure'].includes(key))]
@@ -270,7 +271,7 @@ const featureColumnsCompact = featureColumns.filter(([key]) => ['label', 'role',
 
 function pageMetric(page, key) {
   if (key === 'uv') return page.visitors.size
-  if (key === 'exposureRate') return page.pv ? page.exposure / page.pv : 0
+  if (key === 'exposureRate') return page.pv ? page.exposure / page.pv : null
   return page[key]
 }
 
@@ -289,28 +290,35 @@ function numeric(key) {
 }
 
 function pagePath(page) {
-  const groups = state.group ? [state.group] : page.groups
-  const labels = groups.map(group => menuNames[group])
+  if (page.sectionKind) return page.context + ' → ' + page.name
+  const [group] = page.groups
+  const label = menuNames[group]
   if (page.kind === 'menu') {
-    return labels[0] === page.name ? labels[0] : labels[0] + ' / ' + page.name
+    return label === page.name ? label : label + ' / ' + page.name
   }
-  if (page.groups.length > 1) return labels.join('、') + ' → ' + page.name
-  const parentIsPage = page.parent && page.parent !== labels[0]
+  const parentIsPage = page.parent && page.parent !== label
   const parentIsMenu = parentIsPage && Object.values(OPS_CATALOG.pages).flat().some(item =>
-    item.kind === 'menu' && item.groups[0] === groups[0] && item.name === page.parent
+    item.kind === 'menu' && item.groups[0] === group && item.name === page.parent
   )
   const parent = parentIsPage ? (parentIsMenu ? ' / ' : ' → ') + page.parent : ''
-  return labels[0] + parent + ' → ' + page.name
+  return label + parent + ' → ' + page.name
 }
 
 function pageCell(page, key, compact = false) {
   if (key === 'name') {
-    const showPath = !compact && pagePath(page) !== page.name
-    const hierarchy = showPath ? `<span class="page-path">${pagePath(page)}</span>` : ''
-    return `<button class="row-link" type="button" data-page-detail="${page.id}">${page.name}</button>${hierarchy}`
+    const path = page.sectionKind === 'drawer' ? page.context : pagePath(page)
+    const showPath = !compact && page.sectionKind !== 'tab' && path !== page.name
+    const hierarchy = showPath ? `<span class="page-path">${path}</span>` : ''
+    const toggle = !compact && page.id === OPS_CATALOG.vocabulary.id && !state.pageQuery.trim()
+      ? `<button type="button" class="row-link page-tab-toggle" data-toggle-vocabulary aria-expanded="${state.vocabularyExpanded}">${state.vocabularyExpanded ? '收起页签' : '展开页签'}</button>`
+      : ''
+    return `<button class="row-link" type="button" data-page-detail="${page.id}">${page.name}</button>${toggle}${hierarchy}`
   }
   if (key === 'role') return badge(page.role)
-  if (key === 'kind') return `<span class="route-label">${page.kind === 'menu' ? '菜单' : '跳转'}</span>`
+  if (key === 'kind') {
+    const label = { tab: '页签', drawer: '抽屉' }[page.sectionKind] ?? (page.kind === 'menu' ? '菜单' : '跳转')
+    return `<span class="route-label">${label}</span>`
+  }
   if (key === 'exposureRate') return percent(page.exposure, page.pv)
   return format(pageMetric(page, key))
 }
@@ -318,7 +326,7 @@ function pageCell(page, key, compact = false) {
 function featureCell(feature, key, compact = false) {
   if (key === 'label') {
     const noteId = `feature-note-${feature.page.id}-${feature.id}${compact ? '-overview' : ''}`
-    const note = describeFeature(feature.page.id, feature.id)
+    const note = describeFeature(feature.id)
     const context = compact ? feature.page.name + ' · ' : ''
     return `<button class="row-link" type="button" data-feature-detail="${feature.id}" data-feature-context="${feature.page.id}" aria-haspopup="dialog" aria-describedby="${noteId}">${feature.label}</button>
       <span id="${noteId}" class="visually-hidden">${context}${note}</span>`
@@ -357,7 +365,7 @@ function renderTable(target, rows, columns, getCell, options = {}) {
     const text = sorting ? `<button class="sort-button" type="button" data-sort="${type}" data-sort-key="${key}">${label} <span class="sort-indicator" aria-hidden="true">${marker}</span></button>` : label
     return `<th scope="col" class="${numeric(key) ? 'table-number' : ''}"${ariaSort}>${text}</th>`
   }).join('')
-  const renderRows = items => items.map(row => `<tr>${columns.map(([key]) =>
+  const renderRows = items => items.map(row => `<tr${row.sectionKind ? ` class="page-${row.sectionKind}-row"` : ''}>${columns.map(([key]) =>
     `<td class="${numeric(key) ? 'table-number' : ''}">${getCell(row, key)}</td>`
   ).join('')}</tr>`).join('')
   let bodies
@@ -368,7 +376,7 @@ function renderTable(target, rows, columns, getCell, options = {}) {
       const items = rows.filter(row => (row.kind === 'route' ? 'linked-routes' : row.groups[0]) === id)
       if (!items.length) return ''
       const heading = id === 'linked-routes' ? label : roles[items[0].role].label + ' / ' + label
-      return `<tbody><tr class="group-row"><th scope="rowgroup" colspan="${columns.length}">${heading}<span class="group-count">${items.length} 个页面</span></th></tr>${renderRows(items)}</tbody>`
+      return `<tbody><tr class="group-row"><th scope="rowgroup" colspan="${columns.length}">${heading}<span class="group-count">${items.length} 项</span></th></tr>${renderRows(items)}</tbody>`
     }).join('')
   } else bodies = '<tbody>' + renderRows(rows) + '</tbody>'
   target.innerHTML = `<table><caption class="visually-hidden">${caption}</caption><thead><tr>${header}</tr></thead>${bodies}</table>`
@@ -380,14 +388,28 @@ function matches(query, ...fields) {
 }
 
 function renderPages() {
-  const pages = current.pages.filter(page =>
-    (!state.pageKind || page.kind === state.pageKind) &&
-    matches(state.pageQuery, page.name, pagePath(page), page.path, page.source)
+  const { pageKind, pageQuery, pageSort, vocabularyExpanded } = state
+  const matchesKind = item => !pageKind || pageKind === item.kind
+  const matchesSection = item => matches(pageQuery, item.name, item.context)
+  const tabs = current.sections.filter(item => item.sectionKind === 'tab' && matchesSection(item))
+  const pages = current.pages.filter(page => matchesKind(page) &&
+    (matches(pageQuery, page.name, pagePath(page), page.path, page.source) ||
+      tabs.some(tab => tab.parentId === page.id))
   )
-  renderTable($('#all-pages'), rowSort(pages, state.pageSort, pageMetric), pageColumns, pageCell, {
+  const menuPages = pages.filter(page => page.kind === 'menu')
+  const routePages = pages.filter(page => page.kind === 'route')
+  const rows = rowSort(menuPages, pageSort, pageMetric).flatMap(page => {
+    if (!vocabularyExpanded && !pageQuery.trim()) return [page]
+    return [page, ...rowSort(tabs.filter(tab => tab.parentId === page.id), pageSort, pageMetric)]
+  })
+  const drawers = current.sections.filter(item => item.sectionKind === 'drawer' &&
+    matchesKind(item) && matchesSection(item))
+  rows.push(...rowSort([...routePages, ...drawers], pageSort, pageMetric))
+  renderTable($('#all-pages'), rows, pageColumns, pageCell, {
     caption: '页面访问、访客与有效曝光，组内按所选指标排序', sort: state.pageSort, type: 'page', grouped: true
   })
-  $('#page-count').textContent = `显示 ${pages.length} 个页面，共 ${current.pages.length} 个页面`
+  const detailCount = rows.length - pages.length
+  $('#page-count').textContent = `显示 ${menuPages.length} 个菜单页面、${routePages.length} 个业务跳转页、${detailCount} 项页签与抽屉明细`
 }
 
 function renderFeatures() {
@@ -395,19 +417,19 @@ function renderFeatures() {
   const features = current.features.filter(feature =>
     (!state.featurePage || feature.page.id === state.featurePage) &&
     matches(state.featureQuery, feature.label, feature.page.name, pagePath(feature.page), feature.id,
-      describeFeature(feature.page.id, feature.id))
+      describeFeature(feature.id))
   )
   renderTable($('#all-features'), rowSort(features, state.featureSort, featureMetric), featureColumns, featureCell, {
     caption: '核心功能的使用数据', sort: state.featureSort, type: 'feature'
   })
-  $('#feature-count').textContent = `显示 ${features.length} 个页面内功能，共 ${current.features.length} 个`
+  $('#feature-count').textContent = `显示 ${features.length} 项功能，共 ${current.features.length} 项`
 }
 
 function renderPageOptions() {
   const select = $('#feature-page')
-  select.replaceChildren(new Option('全部页面', ''))
-  for (const page of current.pages) {
-    if (page.featureStats.size) select.add(new Option(roles[page.role].label + ' · ' + pagePath(page), page.id))
+  select.replaceChildren(new Option('全部位置', ''))
+  for (const page of current.featureContexts) {
+    select.add(new Option(pagePath(page), page.id))
   }
   if (![...select.options].some(option => option.value === state.featurePage)) state.featurePage = ''
   select.value = state.featurePage
@@ -439,21 +461,9 @@ function renderOverview() {
 
 function renderActiveView() {
   closeFeatureHelp()
-  const directorySelected = exposureOnly.includes(state.group)
   for (const view of Object.keys(viewNames)) {
-    $('#' + view + '-view').hidden = directorySelected || view !== state.view
+    $('#' + view + '-view').hidden = view !== state.view
   }
-  const directory = $('#directory-view')
-  directory.hidden = current.menus.length === 0 || (!directorySelected && state.view === 'features')
-  if (!directory.hidden) {
-    const columns = [['name', '一级菜单'], ['exposure', '入口曝光次数'], ['uv', '入口曝光人数']]
-    const cell = (item, key) => {
-      if (key === 'name') return menuNames[item.id]
-      return format(key === 'uv' ? item.visitors.size : item.exposure)
-    }
-    renderTable($('#directory-metrics'), current.menus, columns, cell, { caption: '管理员一级菜单曝光' })
-  }
-  if (directorySelected) return
   if (state.view === 'pages') renderPages()
   else if (state.view === 'features') renderFeatures()
   else renderOverview()
@@ -475,17 +485,15 @@ function updateData(announce = true) {
   if (announce) {
     const roleLabel = state.role === 'all' ? '全部访问端' : roles[state.role].label
     const scope = state.group ? roleLabel + ' / ' + menuNames[state.group] : roleLabel
-    const metric = exposureOnly.includes(state.group)
-      ? format(current.menus[0].exposure) + ' 次菜单入口曝光'
-      : format(current.totals.pv) + ' 次访问'
-    $('#filter-announcement').textContent = `${scope}，${state.start} 至 ${state.end}，共 ${metric}`
+    $('#filter-announcement').textContent = `${scope}，${state.start} 至 ${state.end}，共 ${format(current.totals.pv)} 次页面访问`
   }
 }
 
 function showView(focus) {
   const hash = location.hash.slice(1)
   if (hash === 'main-content') return
-  state.view = Object.hasOwn(viewNames, hash) ? hash : 'overview'
+  const view = hash === 'content' ? 'pages' : hash
+  state.view = Object.hasOwn(viewNames, view) ? view : 'overview'
   for (const link of $$('[data-view]')) {
     if (link.dataset.view === state.view) link.setAttribute('aria-current', 'page')
     else link.removeAttribute('aria-current')
@@ -557,17 +565,21 @@ function detailStats(stats) {
 }
 
 function showPageDetail(id) {
-  const page = current.pages.find(row => row.id === id)
+  const page = current.pages.find(row => row.id === id) ?? current.sections.find(row => row.id === id)
   if (!page) return
   $('#detail-title').textContent = page.name
   $('#detail-context').textContent = roles[page.role].label + ' / ' + pagePath(page)
-  const stats = [['访问量 PV', format(page.pv)], ['访客 UV', format(page.visitors.size)], ['有效曝光', format(page.exposure)]]
+  const stats = [
+    ['访问量 PV', format(page.pv)], ['访客 UV', format(page.visitors.size)],
+    ['有效曝光', format(page.exposure)], ['曝光率', percent(page.exposure, page.pv)]
+  ]
   const action = page.featureStats.size
     ? `<a class="text-link" href="#features" data-filter-page="${page.id}">查看此页面的功能使用</a>`
-    : '此页面采集页面访问与有效曝光。'
+    : ''
   const reference = page.path || page.source
-  $('#detail-body').innerHTML = detailStats(stats) +
-    `<p class="dialog-note dialog-context">${page.path ? '路由' : '菜单组件'} <code>${reference}</code><br>有效曝光率 ${percent(page.exposure, page.pv)}。<br>${action}</p>`
+  const location = reference ? `${page.path ? '路由' : '菜单组件'} <code>${reference}</code>` : ''
+  const note = [location, action].filter(Boolean).join('<br>')
+  $('#detail-body').innerHTML = detailStats(stats) + (note ? `<p class="dialog-note dialog-context">${note}</p>` : '')
   dialog.showModal()
 }
 
@@ -583,10 +595,20 @@ function showFeatureDetail(id, context) {
   if (feature.success !== null) {
     stats.push(['成功次数', format(feature.success)], ['点击成功率', percent(feature.success, feature.click)])
   }
-  const note = describeFeature(feature.page.id, feature.id)
+  const breakdown = feature.byAssignmentType.size ? '<div id="preview-breakdown" class="table-scroll"></div>' : ''
+  const note = describeFeature(feature.id)
   const resultNote = feature.success === null ? '' : ' 业务成功次数只计与点击关联的结果。'
-  $('#detail-body').innerHTML = `<div class="dialog-feature-note"><p>${note}</p></div>` + detailStats(stats) +
+  $('#detail-body').innerHTML = `<div class="dialog-feature-note"><p>${note}</p></div>` + detailStats(stats) + breakdown +
     `<p class="dialog-note">点击率 = 点击人数 ÷ 曝光人数。${resultNote}<br>事件键 <code>${feature.id}</code></p>`
+  if (breakdown) {
+    const rows = assignmentTypes.map(([id, label]) => ({
+      label, ...feature.byAssignmentType.get(id)
+    }))
+    const columns = [['label', '作业类型'], ['exposed', '曝光人数'], ['click', '点击量'], ['clicked', '点击人数']]
+    renderTable($('#preview-breakdown'), rows, columns, (row, key) => key === 'label' ? row.label : featureCell(row, key), {
+      caption: '按作业类型统计预览使用'
+    })
+  }
   dialog.showModal()
 }
 
@@ -679,6 +701,12 @@ document.addEventListener('click', event => {
 
   const button = event.target.closest('button, a')
   if (!button) return
+  if (button.hasAttribute('data-toggle-vocabulary')) {
+    state.vocabularyExpanded = !state.vocabularyExpanded
+    renderPages()
+    $('[data-toggle-vocabulary]')?.focus()
+    return
+  }
   const { role, days, metric, sort, sortKey, pageDetail, featureDetail, featureContext, filterPage } = button.dataset
   if (role && state.role !== role) {
     state.role = role

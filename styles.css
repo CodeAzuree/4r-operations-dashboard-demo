@@ -431,6 +431,8 @@ tbody tr:hover { background: var(--fill); }
 .group-row th { background: var(--blue-light); padding-block: 9px; color: var(--blue-text); }
 .group-count { font-weight: 500; color: var(--muted); margin-left: 8px; }
 .page-path { display: block; color: var(--muted); font-size: .75rem; margin-top: 3px; }
+.page-tab-row td:first-child { padding-left: 36px; }
+.page-tab-toggle { margin-left: 8px; font-size: .75rem; }
 .feature-help-bubble {
   position: fixed;
   inset: auto;
@@ -459,7 +461,6 @@ tbody tr:hover { background: var(--fill); }
   content: "";
 }
 .feature-help-above::after { top: auto; bottom: -4px; }
-.directory-card { margin-top: 18px; }
 .route-label { color: var(--muted); font-size: .8125rem; }
 .dialog-context { overflow-wrap: anywhere; }
 .dialog-context code { font-size: .8125rem; }

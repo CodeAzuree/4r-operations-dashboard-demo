@@ -4,7 +4,7 @@ const OPS_DATA = (() => {
     student: { label: '学生端', color: '#67c23a', pool: 1480, daily: 670, week: [1.00, 1.08, .88, .69, .83, 1.14, 1.24] }
   }
 
-  const { pages: catalog, exposureOnly } = OPS_CATALOG
+  const { pages: catalog, menuNames, vocabulary, assignmentTypes, assignmentPreviews, vocabularySections } = OPS_CATALOG
 
   const dateAt = (start, offset) => {
     const date = new Date(start + 'T00:00:00Z')
@@ -29,10 +29,14 @@ const OPS_DATA = (() => {
     return items
   }
 
-  function samplePage(page, group, active, scale) {
-    const reach = Math.min(active.length, Math.round(page.reach * scale * (.90 + random() * .20)))
+  function sampleAudience(reachEstimate, active, scale) {
+    const reach = Math.min(active.length, Math.round(reachEstimate * scale * (.90 + random() * .20)))
     const offset = Math.floor(random() * active.length)
     const visitors = Array.from({ length: reach }, (_, index) => active[(offset + index) % active.length])
+    return sampleVisits(visitors)
+  }
+
+  function sampleVisits(visitors) {
     const exposedVisitors = []
     let pv = 0
     let exposure = 0
@@ -50,110 +54,156 @@ const OPS_DATA = (() => {
       if (seen) exposedVisitors.push(visitor)
     }
 
-    const features = page.features.map(([id, label, visibility, probability, successRate]) => {
-      const exposed = []
-      const clicked = []
-      let click = 0
-      let success = 0
+    return { visitors, pv, exposure, exposedVisitors }
+  }
 
-      for (const visitor of exposedVisitors) {
-        if (random() >= visibility) continue
-        exposed.push(visitor)
-        if (random() >= probability) continue
-        clicked.push(visitor)
-        const attempts = random() < .15 ? 2 : 1
-        click += attempts
-        if (successRate) {
-          for (let attempt = 0; attempt < attempts; attempt++) {
-            if (random() < successRate) success++
-          }
+  function sampleFeature([id, label, visibility, probability, successRate], visitors, assignmentType) {
+    const exposed = []
+    const clicked = []
+    let click = 0
+    let success = 0
+
+    for (const visitor of visitors) {
+      if (random() >= visibility) continue
+      exposed.push(visitor)
+      if (random() >= probability) continue
+      clicked.push(visitor)
+      const attempts = random() < .15 ? 2 : 1
+      click += attempts
+      if (successRate) {
+        for (let attempt = 0; attempt < attempts; attempt++) {
+          if (random() < successRate) success++
         }
       }
-      return { id, label, successRate, exposed, clicked, click, success }
-    })
+    }
 
-    return { page, group, visitors, pv, exposure, features }
+    return { id, label, successRate, exposed, clicked, click, success, assignmentType }
+  }
+
+  function sampleSection([id, label, probability], context, visitors) {
+    return { id, label, context, ...sampleVisits(visitors.filter(() => random() < probability)) }
+  }
+
+  function samplePage(page, active, scale) {
+    const { visitors, pv, exposure, exposedVisitors } = sampleAudience(page.reach, active, scale)
+    const features = []
+    const sections = []
+    const assignmentEntry = page.features.find(([id]) => id === 'homework_assign_open')
+    if (assignmentEntry) {
+      const assign = sampleFeature(assignmentEntry, exposedVisitors)
+      features.push(assign)
+      for (const type of assignmentTypes) {
+        const section = sampleSection(type, '作业管理 / 全部作业 → 布置作业抽屉', assign.clicked)
+        sections.push(section)
+        for (const feature of page.features.filter(([id]) => assignmentPreviews.includes(id))) {
+          features.push(sampleFeature(feature, section.exposedVisitors, section.id))
+        }
+      }
+      for (const feature of page.features) {
+        const [id] = feature
+        if (id === assign.id || assignmentPreviews.includes(id)) continue
+        const audience = id === 'homework_detail_open' ? exposedVisitors : assign.clicked
+        features.push(sampleFeature(feature, audience))
+      }
+    } else {
+      features.push(...page.features.map(feature => sampleFeature(feature, exposedVisitors)))
+    }
+    if (page.id === vocabulary.id) {
+      const context = menuNames[page.groups[0]] + ' / ' + page.name
+      sections.push(...vocabularySections.map(section => sampleSection(section, context, visitors)))
+    }
+    return { page, visitors, pv, exposure, features, sections }
   }
 
   const history = Object.fromEntries(dates.map((date, index) => {
     const weekday = (new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7
-    const menus = {}
     const samples = Object.fromEntries(Object.entries(roles).map(([id, role]) => {
       const scale = role.week[weekday] * (.75 + .24 * (index / 59)) * (.92 + random() * .16)
       const audience = shuffle(Array.from({ length: role.pool }, (_, actor) => id + actor))
       const active = audience.slice(0, Math.round(role.daily * scale))
-      if (id === 'teacher') {
-        for (const [position, group] of exposureOnly.entries()) {
-          const visitors = active.filter(() => random() < .15 - position * .035)
-          menus[group] = { visitors, exposure: visitors.length + visitors.filter(() => random() < .22).length }
-        }
-      }
-      const pageSamples = catalog[id].flatMap(page => page.groups.map(group =>
-        samplePage(page, group, active, scale / page.groups.length)
-      ))
-      return [id, pageSamples]
+      return [id, catalog[id].map(page => samplePage(page, active, scale))]
     }))
-    return [date, { ...samples, menus }]
+    return [date, samples]
   }))
 
   function newPageSummary(page, role) {
     return { ...page, role, visitors: new Set(), pv: 0, exposure: 0, featureStats: new Map() }
   }
 
+  function accumulatePageMetrics(target, sample) {
+    target.pv += sample.pv
+    target.exposure += sample.exposure
+    sample.visitors.forEach(visitor => target.visitors.add(visitor))
+  }
+
+  function accumulateFeature(target, sample) {
+    target.click += sample.click
+    if (target.success !== null) target.success += sample.success
+    sample.exposed.forEach(visitor => target.exposed.add(visitor))
+    sample.clicked.forEach(visitor => target.clicked.add(visitor))
+  }
+
+  function newFeatureSummary(sample) {
+    return {
+      click: 0, success: sample.successRate ? 0 : null,
+      exposed: new Set(), clicked: new Set()
+    }
+  }
+
   function summarize(start, end, selectedRole, selectedGroup = '') {
     const days = dates.filter(date => date >= start && date <= end)
     const permittedRoles = selectedRole === 'all' ? Object.keys(roles) : [selectedRole]
     const activeRoles = permittedRoles.filter(role => !selectedGroup ||
-      OPS_CATALOG.menus[role].some(([id]) => id === selectedGroup) ||
-      catalog[role].some(page => page.groups.includes(selectedGroup))
+      OPS_CATALOG.menus[role].some(([id]) => id === selectedGroup)
     )
     const totals = { pv: 0, uv: 0, exposure: 0, click: 0 }
     const totalsByRole = Object.fromEntries(activeRoles.map(role => [role, 0]))
     const uniqueVisitors = new Set()
-    const pages = new Map()
-    const menuTotals = new Map()
-    if (activeRoles.includes('teacher')) {
-      for (const group of exposureOnly) {
-        if (!selectedGroup || selectedGroup === group) {
-          menuTotals.set(group, { id: group, exposure: 0, visitors: new Set() })
-        }
-      }
-    }
+    const contexts = new Map()
+    const sections = new Map()
     const trend = days.map(date => {
       const daily = {}
-      for (const [group, total] of menuTotals) {
-        const sample = history[date].menus[group]
-        total.exposure += sample.exposure
-        for (const visitor of sample.visitors) total.visitors.add(visitor)
-      }
       for (const role of activeRoles) {
         const dayVisitors = new Set()
         const metrics = { pv: 0, exposure: 0 }
         for (const sample of history[date][role]) {
-          if (selectedGroup && sample.group !== selectedGroup) continue
-          if (!pages.has(sample.page.id)) pages.set(sample.page.id, newPageSummary(sample.page, role))
-          const summary = pages.get(sample.page.id)
-          summary.pv += sample.pv
-          summary.exposure += sample.exposure
+          const { page } = sample
+          if (selectedGroup && !page.groups.includes(selectedGroup)) continue
+          if (!contexts.has(page.id)) contexts.set(page.id, newPageSummary(page, role))
+          const summary = contexts.get(page.id)
+          accumulatePageMetrics(summary, sample)
           metrics.pv += sample.pv
           metrics.exposure += sample.exposure
           for (const visitor of sample.visitors) {
             dayVisitors.add(visitor)
             uniqueVisitors.add(visitor)
-            summary.visitors.add(visitor)
+          }
+          for (const section of sample.sections) {
+            if (!sections.has(section.id)) {
+              const isTab = page.id === vocabulary.id
+              sections.set(section.id, newPageSummary({
+                id: section.id, name: section.label, context: section.context, groups: page.groups,
+                kind: isTab ? 'menu' : 'route', sectionKind: isTab ? 'tab' : 'drawer',
+                parentId: page.id
+              }, role))
+            }
+            accumulatePageMetrics(sections.get(section.id), section)
           }
           for (const feature of sample.features) {
             if (!summary.featureStats.has(feature.id)) {
               summary.featureStats.set(feature.id, {
-                id: feature.id, label: feature.label, page: sample.page, role,
-                click: 0, success: feature.successRate ? 0 : null, exposed: new Set(), clicked: new Set()
+                id: feature.id, label: feature.label, page, role,
+                ...newFeatureSummary(feature), byAssignmentType: new Map()
               })
             }
             const target = summary.featureStats.get(feature.id)
-            target.click += feature.click
-            if (target.success !== null) target.success += feature.success
-            feature.exposed.forEach(visitor => target.exposed.add(visitor))
-            feature.clicked.forEach(visitor => target.clicked.add(visitor))
+            accumulateFeature(target, feature)
+            if (feature.assignmentType) {
+              if (!target.byAssignmentType.has(feature.assignmentType)) {
+                target.byAssignmentType.set(feature.assignmentType, newFeatureSummary(feature))
+              }
+              accumulateFeature(target.byAssignmentType.get(feature.assignmentType), feature)
+            }
             totals.click += feature.click
           }
         }
@@ -165,9 +215,13 @@ const OPS_DATA = (() => {
       return { date, daily }
     })
     totals.uv = uniqueVisitors.size
+    const scopedContexts = [...contexts.values()]
     return {
-      totals, totalsByRole, trend, pages: [...pages.values()], menus: [...menuTotals.values()],
-      features: [...pages.values()].flatMap(page => [...page.featureStats.values()])
+      totals, totalsByRole, trend,
+      pages: scopedContexts,
+      sections: [...sections.values()],
+      featureContexts: scopedContexts.filter(page => page.featureStats.size),
+      features: scopedContexts.flatMap(page => [...page.featureStats.values()])
     }
   }
 
