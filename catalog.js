@@ -1,4 +1,4 @@
-// P0 scope confirmed in the categorized tracking checklist.
+// P0 rows from the priority confirmation table and its explicit additions.
 const OPS_CATALOG = (() => {
   const menus = {
     teacher: [
@@ -26,43 +26,22 @@ const OPS_CATALOG = (() => {
     id, name, groups: [group], parent, kind: 'route', path, source, reach, features
   })
 
+  const bankFeatures = label => [
+    ['bank_scope_switch', '切换系统题库 / 分校题库', .94, .29],
+    ['bank_exam_preview', label, .61, .19, undefined, 'toolbar'],
+    ['bank_exam_preview', label, .81, .24, undefined, 'row']
+  ]
+
   const teacher = [
     menu('t_home', '首页', 'teacher_home', 'Home/Index.vue', 125, [], '/index'),
     menu('t_dashboard', '数据看板', 'teacher_dashboard', 'dashboard/index.vue', 57, [], '/dashboard'),
-    menu('t_bank_ielts', '雅思题库', 'teacher_bank', 'questionBank/ielts/index.vue', 47, [
-      ['bank_scope_switch', '切换系统题库 / 分校题库', .94, .29],
-      ['bank_toolbar_preview', '机考预览（工具栏）', .61, .19],
-      ['bank_row_preview', '预览（行内）', .81, .24]
-    ], '/question-bank/ielts'),
-    menu('t_bank_toefl', '托福题库', 'teacher_bank', 'questionBank/toefl/index.vue', 41, [
-      ['bank_scope_switch', '切换系统题库 / 分校题库', .94, .29],
-      ['bank_toolbar_preview', '机考预览（工具栏）', .61, .19],
-      ['bank_row_preview', '预览（行内）', .81, .24]
-    ]),
-    menu('t_bank_lxyb', '留学预备题库', 'teacher_bank', 'questionBank/lxyb/index.vue', 24, [
-      ['bank_scope_switch', '切换系统题库 / 分校题库', .94, .29],
-      ['bank_toolbar_preview', '预览（工具栏）', .61, .19],
-      ['bank_row_preview', '预览（行内）', .81, .24]
-    ]),
-    menu('t_bank_sat', 'SAT题库', 'teacher_bank', 'questionBank/sat/index.vue', 21, [
-      ['bank_scope_switch', '切换系统题库 / 分校题库', .94, .29],
-      ['bank_toolbar_preview', '预览（工具栏）', .61, .19],
-      ['bank_row_preview', '预览（行内）', .81, .24]
-    ]),
+    menu('t_bank_ielts', '雅思题库', 'teacher_bank', 'questionBank/ielts/index.vue', 47, bankFeatures('机考预览'), '/question-bank/ielts'),
+    menu('t_bank_toefl', '托福题库', 'teacher_bank', 'questionBank/toefl/index.vue', 41, bankFeatures('机考预览')),
+    menu('t_bank_lxyb', '留学预备题库', 'teacher_bank', 'questionBank/lxyb/index.vue', 24, bankFeatures('预览')),
+    menu('t_bank_sat', 'SAT题库', 'teacher_bank', 'questionBank/sat/index.vue', 21, bankFeatures('预览')),
     menu('t_bank_category', '分类管理', 'teacher_bank', 'questionBank/ielts/operationCategory/index.vue', 11, []),
     route('t_question_ielts', '题目管理', 'teacher_bank', '雅思题库', '/question-bank/question-management/:id',
-      'questionBank/ielts/questionManagement/index.vue', 16, [
-      ['question_preview', '预览', .83, .22],
-      ['question_recording_edit', '修改录题', .7, .22],
-      ['question_group_create', '新增题目组', .7, .23],
-      ['question_group_edit', '编辑题目组', .71, .28],
-      ['question_group_delete', '删除题目组', .66, .12, .95],
-      ['question_group_confirm', '确定', .36, .62, .94],
-      ['question_group_cancel', '取消', .36, .18],
-      ['question_stem_edit', '编辑小题', .74, .31],
-      ['question_stem_save', '保存', .44, .61, .96],
-      ['question_stem_cancel', '取消', .44, .23]
-    ]),
+      'questionBank/ielts/questionManagement/index.vue', 16, []),
     route('t_question_toefl', '新托福题目管理', 'teacher_bank', '托福题库', '/question-bank/toefl-question-management/:id',
       'questionBank/toefl/questionManagement/index.vue', 14, []),
     route('t_question_lxyb', '留学预备题目管理', 'teacher_bank', '留学预备题库', '/question-bank/lxyb-question-management/:id',
@@ -137,6 +116,8 @@ const OPS_CATALOG = (() => {
     ['mock', '整套模考', .25], ['custom', '自定义作业', .30]
   ]
   const assignmentPreviews = ['homework_answer_preview', 'homework_result_preview']
+  const bankPreviewEntries = [['toolbar', '工具栏'], ['row', '行内']]
+  const supplementalFeatures = new Set([...assignmentPreviews, ...vocabulary.features.map(([id]) => id)])
   const vocabularySections = [
     ['vocabulary_system', '系统词库', .89],
     ['vocabulary_custom', '自定义词库', .60]
@@ -158,18 +139,7 @@ const OPS_CATALOG = (() => {
     student_learning_open: '点击学员列表行末的「学情」，打开这位学员的学情抽屉。',
     student_score_open: '点击学员列表行末的「学员成绩」，打开这位学员的成绩弹窗。',
     score_create_open: '点击成绩管理列表上方的「新增成绩」，打开录入表单。',
-    bank_toolbar_preview: '勾选题库后点击顶部工具栏中的预览入口。雅思和托福显示「机考预览」，留学预备和 SAT 显示「预览」。',
-    bank_row_preview: '点击题库列表行末的「预览」，打开当前题库的预览。',
-    question_preview: '点击雅思「题目管理」顶部的「预览」，预览入口归因到题目管理。',
-    question_recording_edit: '点击雅思「题目管理」顶部的「修改录题」，打开录题编辑。',
-    question_group_create: '点击左侧的「新增题目组」，打开新增抽屉。',
-    question_group_edit: '点击左侧题目组行内的编辑图标，打开编辑抽屉。',
-    question_group_delete: '点击左侧题目组行内的删除图标。确认删除并收到业务成功响应后计成功。',
-    question_group_confirm: '点击新增或编辑题目组抽屉底部的「确定」。题目组新增或更新成功后计成功。',
-    question_group_cancel: '点击新增或编辑题目组抽屉底部的「取消」。',
-    question_stem_edit: '点击右侧小题编辑区的「编辑」。',
-    question_stem_save: '点击右侧小题编辑区的「保存」，保存完成后计成功。',
-    question_stem_cancel: '点击右侧小题编辑区的「取消」，退出当前小题的编辑。',
+    bank_exam_preview: '原表按一个预览功能确认。勾选后可点击工具栏的「机考预览」或「预览」，也可点行内「预览」。详情分别展示工具栏和行内数据。',
     homework_answer_preview: '点击布置作业抽屉底部的「预览」，查看学生作答界面。按当前作业类型统计。',
     homework_result_preview: '点击布置作业抽屉底部的「结果页预览」，查看结果或报告界面。按当前作业类型统计。',
     vocabulary_library_create: '点击单词库列表上方的「新建词库」。',
@@ -184,7 +154,8 @@ const OPS_CATALOG = (() => {
   }
 
   return {
-    menus, menuNames, vocabulary, assignmentTypes, assignmentPreviews, vocabularySections, describeFeature,
+    menus, menuNames, vocabulary, assignmentTypes, assignmentPreviews, bankPreviewEntries,
+    supplementalFeatures, vocabularySections, describeFeature,
     pages: { teacher: [...teacher, vocabulary], student }
   }
 })()

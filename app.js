@@ -1,5 +1,5 @@
 const { roles, dateAt, min, end, summarize } = OPS_DATA
-const { menus, menuNames, assignmentTypes, describeFeature } = OPS_CATALOG
+const { menus, menuNames, assignmentTypes, bankPreviewEntries, supplementalFeatures, describeFeature } = OPS_CATALOG
 const number = new Intl.NumberFormat('zh-CN')
 const format = value => number.format(value)
 const percent = (value, total) => total ? (value / total * 100).toFixed(1) + '%' : '—'
@@ -34,7 +34,7 @@ const state = {
   featureQuery: '',
   featurePage: '',
   pageSort: { key: null, direction: -1 },
-  featureSort: { key: 'click', direction: -1 },
+  featureSort: { key: null, direction: -1 },
   selectedDay: null
 }
 
@@ -369,7 +369,14 @@ function renderTable(target, rows, columns, getCell, options = {}) {
     `<td class="${numeric(key) ? 'table-number' : ''}">${getCell(row, key)}</td>`
   ).join('')}</tr>`).join('')
   let bodies
-  if (grouped) {
+  if (grouped === 'priority') {
+    bodies = [
+      ['确认表 P0 功能', rows.filter(row => !supplementalFeatures.has(row.id))],
+      ['P0 备注补充', rows.filter(row => supplementalFeatures.has(row.id))]
+    ].filter(([, items]) => items.length).map(([heading, items]) =>
+      `<tbody><tr class="group-row"><th scope="rowgroup" colspan="${columns.length}">${heading}<span class="group-count">${items.length} 项</span></th></tr>${renderRows(items)}</tbody>`
+    ).join('')
+  } else if (grouped) {
     const orderedGroups = Object.values(menus).flat().map(([id]) => [id, menuNames[id]])
     orderedGroups.push(['linked-routes', '业务跳转页面'])
     bodies = orderedGroups.map(([id, label]) => {
@@ -409,7 +416,8 @@ function renderPages() {
     caption: '页面访问、访客与有效曝光，组内按所选指标排序', sort: state.pageSort, type: 'page', grouped: true
   })
   const detailCount = rows.length - pages.length
-  $('#page-count').textContent = `显示 ${menuPages.length} 个菜单页面、${routePages.length} 个业务跳转页、${detailCount} 项页签与抽屉明细`
+  const supplementaryMenu = menuPages.some(page => page.id === OPS_CATALOG.vocabulary.id) ? '（含备注补充的单词库）' : ''
+  $('#page-count').textContent = `显示 ${menuPages.length} 个菜单页面${supplementaryMenu}、${routePages.length} 个业务跳转页、${detailCount} 项页签与抽屉明细`
 }
 
 function renderFeatures() {
@@ -420,7 +428,7 @@ function renderFeatures() {
       describeFeature(feature.id))
   )
   renderTable($('#all-features'), rowSort(features, state.featureSort, featureMetric), featureColumns, featureCell, {
-    caption: '核心功能的使用数据', sort: state.featureSort, type: 'feature'
+    caption: '按确认表 P0 和备注补充分组的功能使用数据', sort: state.featureSort, type: 'feature', grouped: 'priority'
   })
   $('#feature-count').textContent = `显示 ${features.length} 项功能，共 ${current.features.length} 项`
 }
@@ -578,7 +586,10 @@ function showPageDetail(id) {
     : ''
   const reference = page.path || page.source
   const location = reference ? `${page.path ? '路由' : '菜单组件'} <code>${reference}</code>` : ''
-  const note = [location, action].filter(Boolean).join('<br>')
+  const scopeNote = page.id === 't_question_ielts'
+    ? '确认表备注为「操作按钮一起埋点」，具体按钮待确认。'
+    : ''
+  const note = [location, scopeNote, action].filter(Boolean).join('<br>')
   $('#detail-body').innerHTML = detailStats(stats) + (note ? `<p class="dialog-note dialog-context">${note}</p>` : '')
   dialog.showModal()
 }
@@ -595,18 +606,21 @@ function showFeatureDetail(id, context) {
   if (feature.success !== null) {
     stats.push(['成功次数', format(feature.success)], ['点击成功率', percent(feature.success, feature.click)])
   }
-  const breakdown = feature.byAssignmentType.size ? '<div id="preview-breakdown" class="table-scroll"></div>' : ''
+  const breakdown = feature.breakdown.size ? '<div id="preview-breakdown" class="table-scroll"></div>' : ''
   const note = describeFeature(feature.id)
   const resultNote = feature.success === null ? '' : ' 业务成功次数只计与点击关联的结果。'
   $('#detail-body').innerHTML = `<div class="dialog-feature-note"><p>${note}</p></div>` + detailStats(stats) + breakdown +
     `<p class="dialog-note">点击率 = 点击人数 ÷ 曝光人数。${resultNote}<br>事件键 <code>${feature.id}</code></p>`
   if (breakdown) {
-    const rows = assignmentTypes.map(([id, label]) => ({
-      label, ...feature.byAssignmentType.get(id)
+    const bankPreview = feature.id === 'bank_exam_preview'
+    const dimension = bankPreview ? '预览入口' : '作业类型'
+    const entries = bankPreview ? bankPreviewEntries : assignmentTypes
+    const rows = entries.map(([id, label]) => ({
+      label, ...feature.breakdown.get(id)
     }))
-    const columns = [['label', '作业类型'], ['exposed', '曝光人数'], ['click', '点击量'], ['clicked', '点击人数']]
+    const columns = [['label', dimension], ['exposed', '曝光人数'], ['click', '点击量'], ['clicked', '点击人数']]
     renderTable($('#preview-breakdown'), rows, columns, (row, key) => key === 'label' ? row.label : featureCell(row, key), {
-      caption: '按作业类型统计预览使用'
+      caption: `按${dimension}统计预览使用`
     })
   }
   dialog.showModal()

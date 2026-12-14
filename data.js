@@ -57,7 +57,7 @@ const OPS_DATA = (() => {
     return { visitors, pv, exposure, exposedVisitors }
   }
 
-  function sampleFeature([id, label, visibility, probability, successRate], visitors, assignmentType) {
+  function sampleFeature([id, label, visibility, probability, successRate, entryPosition], visitors, assignmentType) {
     const exposed = []
     const clicked = []
     let click = 0
@@ -77,7 +77,7 @@ const OPS_DATA = (() => {
       }
     }
 
-    return { id, label, successRate, exposed, clicked, click, success, assignmentType }
+    return { id, label, successRate, exposed, clicked, click, success, breakdownKey: assignmentType ?? entryPosition }
   }
 
   function sampleSection([id, label, probability], context, visitors) {
@@ -86,28 +86,23 @@ const OPS_DATA = (() => {
 
   function samplePage(page, active, scale) {
     const { visitors, pv, exposure, exposedVisitors } = sampleAudience(page.reach, active, scale)
-    const features = []
     const sections = []
     const assignmentEntry = page.features.find(([id]) => id === 'homework_assign_open')
-    if (assignmentEntry) {
-      const assign = sampleFeature(assignmentEntry, exposedVisitors)
-      features.push(assign)
+    const assign = assignmentEntry && sampleFeature(assignmentEntry, exposedVisitors)
+    if (assign) {
       for (const type of assignmentTypes) {
-        const section = sampleSection(type, '作业管理 / 全部作业 → 布置作业抽屉', assign.clicked)
-        sections.push(section)
-        for (const feature of page.features.filter(([id]) => assignmentPreviews.includes(id))) {
-          features.push(sampleFeature(feature, section.exposedVisitors, section.id))
-        }
+        sections.push(sampleSection(type, '作业管理 / 全部作业 → 布置作业抽屉', assign.clicked))
       }
-      for (const feature of page.features) {
-        const [id] = feature
-        if (id === assign.id || assignmentPreviews.includes(id)) continue
-        const audience = id === 'homework_detail_open' ? exposedVisitors : assign.clicked
-        features.push(sampleFeature(feature, audience))
-      }
-    } else {
-      features.push(...page.features.map(feature => sampleFeature(feature, exposedVisitors)))
     }
+    const features = page.features.flatMap(feature => {
+      const [id] = feature
+      if (id === assign?.id) return [assign]
+      if (assignmentPreviews.includes(id)) {
+        return sections.map(section => sampleFeature(feature, section.exposedVisitors, section.id))
+      }
+      const audience = assign && id !== 'homework_detail_open' ? assign.clicked : exposedVisitors
+      return [sampleFeature(feature, audience)]
+    })
     if (page.id === vocabulary.id) {
       const context = menuNames[page.groups[0]] + ' / ' + page.name
       sections.push(...vocabularySections.map(section => sampleSection(section, context, visitors)))
@@ -193,16 +188,16 @@ const OPS_DATA = (() => {
             if (!summary.featureStats.has(feature.id)) {
               summary.featureStats.set(feature.id, {
                 id: feature.id, label: feature.label, page, role,
-                ...newFeatureSummary(feature), byAssignmentType: new Map()
+                ...newFeatureSummary(feature), breakdown: new Map()
               })
             }
             const target = summary.featureStats.get(feature.id)
             accumulateFeature(target, feature)
-            if (feature.assignmentType) {
-              if (!target.byAssignmentType.has(feature.assignmentType)) {
-                target.byAssignmentType.set(feature.assignmentType, newFeatureSummary(feature))
+            if (feature.breakdownKey) {
+              if (!target.breakdown.has(feature.breakdownKey)) {
+                target.breakdown.set(feature.breakdownKey, newFeatureSummary(feature))
               }
-              accumulateFeature(target.byAssignmentType.get(feature.assignmentType), feature)
+              accumulateFeature(target.breakdown.get(feature.breakdownKey), feature)
             }
             totals.click += feature.click
           }
