@@ -25,6 +25,10 @@ const OPS_CATALOG = (() => {
   const route = (id, name, group, parent, path, source, reach, features) => ({
     id, name, groups: [group], parent, kind: 'route', path, source, reach, features
   })
+  const recordingPage = (id, name, parent, path, reach) => ({
+    ...route(id, name, 'teacher_bank', parent, path, 'config/recordingWorkbench.ts', reach, []),
+    recordingWorkbench: true
+  })
 
   const bankFeatures = label => [
     ['bank_scope_switch', '切换系统题库 / 分校题库', .94, .29],
@@ -48,6 +52,8 @@ const OPS_CATALOG = (() => {
       'questionBank/lxyb/questionManagement/index.vue', 8, []),
     route('t_question_sat', 'SAT题目管理', 'teacher_bank', 'SAT题库', '/question-bank/sat-question-management/:id',
       'questionBank/sat/questionManagement/index.vue', 7, []),
+    recordingPage('t_ielts_recording_edit', '雅思修改录题', '雅思题库', '/diy/4r/puck', 8),
+    recordingPage('t_toefl_recording_edit', '新托福修改录题', '托福题库', '/diy/4r/toefl/puck', 7),
     route('t_ielts_preview', '雅思机考预览', 'teacher_bank', '雅思题库', '/exam/ielts/preview',
       'exam/ielts/session/[id].vue', 12, []),
     route('t_toefl_preview', '新托福机考预览', 'teacher_bank', '托福题库', '/exam/toefl/preview',

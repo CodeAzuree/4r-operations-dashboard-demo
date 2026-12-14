@@ -585,9 +585,10 @@ function showPageDetail(id) {
     ? `<a class="text-link" href="#features" data-filter-page="${page.id}">查看此页面的功能使用</a>`
     : ''
   const reference = page.path || page.source
-  const location = reference ? `${page.path ? '路由' : '菜单组件'} <code>${reference}</code>` : ''
-  const scopeNote = page.id === 't_question_ielts'
-    ? '确认表备注为「操作按钮一起埋点」，具体按钮待确认。'
+  const locationLabel = page.recordingWorkbench ? '工作台路径' : page.path ? '路由' : '菜单组件'
+  const location = reference ? `${locationLabel} <code>${reference}</code>` : ''
+  const scopeNote = page.recordingWorkbench
+    ? '从题库列表或题目管理进入「修改录题」后，在工作台编辑已有题库的页面统计访问和曝光。'
     : ''
   const note = [location, scopeNote, action].filter(Boolean).join('<br>')
   $('#detail-body').innerHTML = detailStats(stats) + (note ? `<p class="dialog-note dialog-context">${note}</p>` : '')
