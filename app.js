@@ -1,5 +1,5 @@
-const { roles, dateAt, min, end, summarize } = OPS_DATA
-const { menus, menuNames, assignmentTypes, bankPreviewEntries, supplementalFeatures, describeFeature } = OPS_CATALOG
+const { roles, dateAt, min, end, summarize, combine } = OPS_DATA
+const { menus, menuNames, pages, bankScopes, subjects, typesFor, vocabularyScopes } = OPS_CATALOG
 const number = new Intl.NumberFormat('zh-CN')
 const format = value => number.format(value)
 const percent = (value, total) => total ? (value / total * 100).toFixed(1) + '%' : '—'
@@ -8,45 +8,33 @@ const $ = selector => document.querySelector(selector)
 const $$ = selector => [...document.querySelectorAll(selector)]
 
 const viewNames = {
-  overview: { label: '访问概览', title: '运营看板', description: '查看本期 P0 范围内的页面访问、曝光和功能使用。', icon: 'dashboard' },
-  pages: { label: '页面分析', description: '按菜单和业务入口查看页面、页签与抽屉曝光。', icon: 'pages' },
-  features: { label: '功能分析', description: '按所在位置查看按钮曝光、点击与业务结果。', icon: 'activity' }
+  overview: { label: '访问概览', title: '运营看板', description: '查看教师端、学生端的菜单访问情况和教师端的功能使用情况。', icon: 'dashboard' },
+  pages: { label: '页面分析', description: '按菜单路径查看访问量和访客数。点击页面名称可查看详情和关联功能。', icon: 'pages' },
+  features: { label: '功能分析', description: '按业务场景查看教师端按钮使用情况。悬停功能名称查看说明，点击查看明细。', icon: 'activity' }
 }
 const visitedViews = new Set(['overview'])
-
 const indicators = [
-  { key: 'pv', label: '页面访问量', unit: 'PV', icon: 'pages', color: 'blue', definition: '统计期内成功进入业务页面的总次数' },
-  { key: 'uv', label: '独立访客', unit: 'UV', icon: 'users', color: 'green', definition: '按访问端和登录账号在统计期内去重' },
-  { key: 'exposure', label: '有效曝光', icon: 'eye', color: 'amber', definition: '页面主体至少有一半连续可见 1 秒的访问次数' },
-  { key: 'click', label: '核心功能点击', icon: 'cursor', color: 'violet', definition: '清单内核心按钮和功能的点击总次数' }
+  { key: 'pv', label: '访问量', unit: 'PV', icon: 'pages', color: 'blue', definition: '成功进入菜单页面的总次数' },
+  { key: 'uv', label: '访客数', unit: 'UV', icon: 'users', color: 'green', definition: '在所选范围按访问端和登录账号去重' },
+  { key: 'click', label: '点击次数', unit: '教师端', icon: 'cursor', color: 'amber', definition: '教师端实际触发功能按钮的总次数' },
+  { key: 'clickers', label: '点击人数', unit: '教师端', icon: 'userCheck', color: 'violet', definition: '在所选范围内点击过按钮的去重教师账号数' }
 ]
-
 const state = {
-  view: 'overview',
-  role: 'all',
-  group: '',
-  start: dateAt(end, -6),
-  end,
-  metric: 'pv',
-  pageQuery: '',
-  pageKind: '',
-  vocabularyExpanded: true,
-  featureQuery: '',
-  featurePage: '',
-  pageSort: { key: null, direction: -1 },
-  featureSort: { key: null, direction: -1 },
-  selectedDay: null
+  view: 'overview', role: 'all', group: '', menu: '',
+  start: dateAt(end, -6), end, metric: 'pv', selectedDay: null,
+  pageQuery: '', featureQuery: '', dimensions: {}, mode: 'detail',
+  pageSort: { key: null, direction: -1 }, featureSort: { key: null, direction: -1 }
 }
-
 let current
 let previous
+let visibleFeatures = []
 
 const iconPaths = {
   dashboard: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   pages: 'M8 6h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z M3 17V5a2 2 0 0 1 2-2h11 M10 11h6 M10 15h6',
   activity: 'M3 12h4l3-7 4 14 3-7h4',
   users: 'M12 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M5 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1 M18 4a3 3 0 0 1 0 6 M21 15a4 4 0 0 1 1 3',
-  eye: 'M2 12s3.7-6 10-6 10 6 10 6-3.7 6-10 6S2 12 2 12z M12 14.6a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2z',
+  userCheck: 'M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M3 21v-1a7 6 0 0 1 13-3 M16 10l2 2 4-5',
   cursor: 'M6 3l13 10-6 1-3 6L6 3z M4 9l-2 2 M11 3l2-2',
   calendar: 'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z M3 10h18 M8 3v4 M16 3v4 M8 14h2 M14 14h2',
   chevronDown: 'M6 9l6 6 6-6',
@@ -86,7 +74,9 @@ function selectPressed(selector, key, value) {
 
 function renderKpis() {
   const grid = $('#kpis')
-  grid.innerHTML = indicators.map(({ key, label, unit, icon, color, definition }) => {
+  const withButtons = current.features.length > 0
+  grid.classList.toggle('pages-only', !withButtons)
+  grid.innerHTML = indicators.filter(({ key }) => withButtons || !key.startsWith('click')).map(({ key, label, unit, icon, color, definition }) => {
     const comparison = previous.totals[key]
     const change = comparison ? (current.totals[key] - comparison) / comparison * 100 : null
     const difference = change === null ? '—' : (change > 0 ? '+' : '') + change.toFixed(1) + '%'
@@ -114,9 +104,20 @@ function renderShare() {
   ).join('')
 }
 
+function chartRoles() {
+  return state.metric.startsWith('click') ? ['teacher'] : Object.keys(current.totalsByRole)
+}
+
 function renderChartKey() {
-  $('#chart-key').innerHTML = Object.keys(current.totalsByRole)
-    .map(role => `<span>${roleDot(role)}${roles[role].label}</span>`).join('')
+  const buttons = state.metric.startsWith('click')
+  const metric = indicators.find(item => item.key === state.metric)
+  $('#trend-heading').textContent = buttons ? '点击趋势' : '访问趋势'
+  $('#trend-description').textContent = '按日查看' + (buttons ? '教师端按钮' : '菜单页面') + metric.label
+  $('#chart-key').innerHTML = chartRoles().map(role => `<span>${roleDot(role)}${roles[role].label}</span>`).join('')
+  for (const button of $$('[data-metric]')) {
+    button.hidden = !current.features.length && button.dataset.metric.startsWith('click')
+  }
+  selectPressed('[data-metric]', 'metric', state.metric)
 }
 
 const chart = $('#trend-chart')
@@ -149,7 +150,7 @@ function renderChart() {
   ctx.scale(chart.width / width, chart.height / height)
   ctx.font = '12px system-ui, sans-serif'
   const dayCount = current.trend.length
-  const series = Object.keys(current.totalsByRole)
+  const series = chartRoles()
   const trend = current.trend
   const largest = Math.max(...trend.flatMap(day => series.map(role => day.daily[role][state.metric])))
   const step = axisStep(largest)
@@ -253,110 +254,82 @@ function inspectDay(index, announce = false) {
   if (announce && index !== null) {
     const { date, daily } = current.trend[index]
     const metricName = indicators.find(metric => metric.key === state.metric).label
-    const values = Object.keys(daily).map(role => roles[role].label + format(daily[role][state.metric]))
+    const values = chartRoles().map(role => roles[role].label + format(daily[role][state.metric]))
     $('#chart-reading').textContent = [date, metricName, ...values].join('，')
   }
 }
 
-const pageColumns = [
-  ['name', '页面 / 菜单路径'], ['role', '访问端'], ['kind', '页面类型'], ['pv', '访问量 PV'], ['uv', '访客 UV'],
-  ['exposure', '有效曝光'], ['exposureRate', '曝光率']
-]
-const featureColumns = [
-  ['label', '核心功能'], ['page', '所在位置'], ['role', '访问端'], ['exposed', '曝光人数'],
-  ['click', '点击量'], ['clicked', '点击人数'], ['ctr', '点击率'], ['success', '成功次数']
-]
-const pageColumnsCompact = [['name', '页面'], ...pageColumns.filter(([key]) => ['role', 'pv', 'exposure'].includes(key))]
-const featureColumnsCompact = featureColumns.filter(([key]) => ['label', 'role', 'click', 'ctr'].includes(key))
+const pageColumns = [['role', '访问端'], ['page', '菜单路径'], ['pv', '访问量（PV）'], ['uv', '访客数（UV）']]
+const clickColumns = [['click', '点击次数'], ['clickers', '点击人数']]
+const featureColumns = [['role', '访问端'], ['page', '菜单路径'], ['label', '功能名称'], ['position', '所在位置'], ...clickColumns]
+const pageColumnsCompact = [['name', '页面'], ['role', '访问端'], ['pv', '访问量'], ['uv', '访客数']]
+const featureColumnsCompact = [['label', '功能名称'], ['source', '菜单页面'], ...clickColumns]
+const numeric = key => ['pv', 'uv', 'click', 'clickers'].includes(key)
+const metricValue = (row, key) => key === 'uv' || key === 'clickers' ? row.actors.size : row.count
+const badge = role => `<span class="role-tag role-${role}">${roles[role].label}</span>`
+const pageLink = page => `<button class="row-link" type="button" data-page-detail="${page.id}">${page.name}</button>`
 
-function pageMetric(page, key) {
-  if (key === 'uv') return page.visitors.size
-  if (key === 'exposureRate') return page.pv ? page.exposure / page.pv : null
-  return page[key]
-}
-
-function featureMetric(feature, key) {
-  if (key === 'exposed' || key === 'clicked') return feature[key].size
-  if (key === 'ctr') return feature.exposed.size ? feature.clicked.size / feature.exposed.size : 0
-  return feature[key]
-}
-
-function badge(role) {
-  return `<span class="role-tag role-${role}">${roles[role].label}</span>`
-}
-
-function numeric(key) {
-  return ['pv', 'uv', 'exposure', 'exposureRate', 'click', 'exposed', 'clicked', 'ctr', 'success'].includes(key)
-}
-
-function pagePath(page) {
-  if (page.sectionKind) return page.context + ' → ' + page.name
-  const [group] = page.groups
-  const label = menuNames[group]
-  if (page.kind === 'menu') {
-    return label === page.name ? label : label + ' / ' + page.name
+function pageCell(page, key) {
+  if (key === 'page') {
+    const prefix = page.path === page.name ? '' : `<span class="path-prefix">${menuNames[page.group]} / </span>`
+    return prefix + pageLink(page)
   }
-  const parentIsPage = page.parent && page.parent !== label
-  const parentIsMenu = parentIsPage && Object.values(OPS_CATALOG.pages).flat().some(item =>
-    item.kind === 'menu' && item.groups[0] === group && item.name === page.parent
-  )
-  const parent = parentIsPage ? (parentIsMenu ? ' / ' : ' → ') + page.parent : ''
-  return label + parent + ' → ' + page.name
-}
-
-function pageCell(page, key, compact = false) {
-  if (key === 'name') {
-    const path = page.sectionKind === 'drawer' ? page.context : pagePath(page)
-    const showPath = !compact && page.sectionKind !== 'tab' && path !== page.name
-    const hierarchy = showPath ? `<span class="page-path">${path}</span>` : ''
-    const toggle = !compact && page.id === OPS_CATALOG.vocabulary.id && !state.pageQuery.trim()
-      ? `<button type="button" class="row-link page-tab-toggle" data-toggle-vocabulary aria-expanded="${state.vocabularyExpanded}">${state.vocabularyExpanded ? '收起页签' : '展开页签'}</button>`
-      : ''
-    return `<button class="row-link" type="button" data-page-detail="${page.id}">${page.name}</button>${toggle}${hierarchy}`
-  }
+  if (key === 'name') return pageLink(page)
   if (key === 'role') return badge(page.role)
-  if (key === 'kind') {
-    const label = { tab: '页签', drawer: '抽屉' }[page.sectionKind] ?? (page.kind === 'menu' ? '菜单' : '跳转')
-    return `<span class="route-label">${label}</span>`
-  }
-  if (key === 'exposureRate') return percent(page.exposure, page.pv)
-  return format(pageMetric(page, key))
+  return format(metricValue(page, key))
 }
 
-function featureCell(feature, key, compact = false) {
-  if (key === 'label') {
-    const noteId = `feature-note-${feature.page.id}-${feature.id}${compact ? '-overview' : ''}`
-    const note = describeFeature(feature.id)
-    const context = compact ? feature.page.name + ' · ' : ''
-    return `<button class="row-link" type="button" data-feature-detail="${feature.id}" data-feature-context="${feature.page.id}" aria-haspopup="dialog" aria-describedby="${noteId}">${feature.label}</button>
-      <span id="${noteId}" class="visually-hidden">${context}${note}</span>`
-  }
-  if (key === 'page') return pagePath(feature.page)
-  if (key === 'role') return badge(feature.role)
-  if (key === 'ctr') return percent(feature.clicked.size, feature.exposed.size)
-  const value = featureMetric(feature, key)
-  return value === null ? '—' : format(value)
+function positionText(row) {
+  return row.entries.length ? row.position + ' · ' + row.entries.join(' / ') : row.position
 }
 
-function rowSort(rows, sort, getMetric) {
-  const { key, direction } = sort
-  if (!key) return rows
-  return [...rows].sort((left, right) => {
-    const a = getMetric(left, key)
-    const b = getMetric(right, key)
-    if (a === b) return 0
-    if (a === null) return 1
-    if (b === null) return -1
-    return direction * (a - b)
+// 汇总只合并同一菜单、同一功能标识的路径，保留明细以便查看入口数据。
+function groupFeatures(rows) {
+  const groups = new Map()
+  for (const row of rows) {
+    const key = row.page.id + ':' + row.id
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(row)
+  }
+  return [...groups.values()].map(items => {
+    const first = items[0]
+    if (items.length === 1) return first
+    const { bank_scope, subject, vocabulary_scope } = first.dimensions
+    const position = bank_scope ? '系统题库 / 分校题库' : vocabulary_scope ? '系统词库 / 自定义词库'
+      : subject ? '布置作业 · ' + items.length + ' 种组合' : first.position
+    const note = first.id.endsWith('_switch')
+      ? '仅统计主动切换，默认选中和重复选择当前项不计。'
+      : '汇总当前筛选内的「' + first.summaryLabel + '」。各场景的点击次数相加，点击人数重新去重。'
+    return { ...first, ...combine(items), label: first.summaryLabel, entries: [], position, note, items }
   })
 }
 
-function renderTable(target, rows, columns, getCell, options = {}) {
-  const { caption, sort, type, grouped } = options
+function featureCell(row, key, compact = false) {
+  if (key === 'label') {
+    const noteId = 'note-' + (compact ? 'top-' : '') + row.uid
+    return `<button class="row-link" type="button" data-feature-detail="${row.uid}" aria-haspopup="dialog" aria-describedby="${noteId}">${row.label}</button>
+      <span id="${noteId}" class="visually-hidden">${row.page.name} · ${row.note}</span>`
+  }
+  if (key === 'source') return row.page.name
+  if (key === 'page') return row.page.path
+  if (key === 'position') return positionText(row)
+  if (key === 'role') return badge(row.role)
+  return format(metricValue(row, key))
+}
+
+function sorted(rows, sort) {
+  const { key, direction } = sort
+  if (!key) return rows
+  return [...rows].sort((a, b) => direction * (metricValue(a, key) - metricValue(b, key)))
+}
+
+function renderTable(target, rows, columns, getCell, { caption, type, empty } = {}) {
+  target.scrollTop = 0
   if (!rows.length) {
-    target.innerHTML = '<p class="table-empty">当前筛选没有匹配结果</p>'
+    target.innerHTML = `<p class="table-empty">${empty || '没有匹配结果，请调整筛选条件。'}</p>`
     return
   }
+  const sort = type && state[type + 'Sort']
   const header = columns.map(([key, label]) => {
     const sorting = sort && numeric(key)
     const active = sorting && sort.key === key
@@ -365,95 +338,97 @@ function renderTable(target, rows, columns, getCell, options = {}) {
     const text = sorting ? `<button class="sort-button" type="button" data-sort="${type}" data-sort-key="${key}">${label} <span class="sort-indicator" aria-hidden="true">${marker}</span></button>` : label
     return `<th scope="col" class="${numeric(key) ? 'table-number' : ''}"${ariaSort}>${text}</th>`
   }).join('')
-  const renderRows = items => items.map(row => `<tr${row.sectionKind ? ` class="page-${row.sectionKind}-row"` : ''}>${columns.map(([key]) =>
-    `<td class="${numeric(key) ? 'table-number' : ''}">${getCell(row, key)}</td>`
+  const body = sorted(rows, sort || {}).map(row => `<tr>${columns.map(([key]) =>
+    `<td class="${numeric(key) ? 'table-number' : 'field-' + key}">${getCell(row, key)}</td>`
   ).join('')}</tr>`).join('')
-  let bodies
-  if (grouped === 'priority') {
-    bodies = [
-      ['确认表 P0 功能', rows.filter(row => !supplementalFeatures.has(row.id))],
-      ['P0 备注补充', rows.filter(row => supplementalFeatures.has(row.id))]
-    ].filter(([, items]) => items.length).map(([heading, items]) =>
-      `<tbody><tr class="group-row"><th scope="rowgroup" colspan="${columns.length}">${heading}<span class="group-count">${items.length} 项</span></th></tr>${renderRows(items)}</tbody>`
-    ).join('')
-  } else if (grouped) {
-    const orderedGroups = Object.values(menus).flat().map(([id]) => [id, menuNames[id]])
-    orderedGroups.push(['linked-routes', '业务跳转页面'])
-    bodies = orderedGroups.map(([id, label]) => {
-      const items = rows.filter(row => (row.kind === 'route' ? 'linked-routes' : row.groups[0]) === id)
-      if (!items.length) return ''
-      const heading = id === 'linked-routes' ? label : roles[items[0].role].label + ' / ' + label
-      return `<tbody><tr class="group-row"><th scope="rowgroup" colspan="${columns.length}">${heading}<span class="group-count">${items.length} 项</span></th></tr>${renderRows(items)}</tbody>`
-    }).join('')
-  } else bodies = '<tbody>' + renderRows(rows) + '</tbody>'
-  target.innerHTML = `<table><caption class="visually-hidden">${caption}</caption><thead><tr>${header}</tr></thead>${bodies}</table>`
+  target.innerHTML = `<table><caption class="visually-hidden">${caption}</caption><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table>`
 }
 
 function matches(query, ...fields) {
-  const normalized = query.trim().toLocaleLowerCase('zh-CN')
-  return fields.some(value => value.toLocaleLowerCase('zh-CN').includes(normalized))
+  const text = fields.join(' ').toLowerCase()
+  return query.toLowerCase().trim().split(/\s+/).every(part => text.includes(part))
 }
 
 function renderPages() {
-  const { pageKind, pageQuery, pageSort, vocabularyExpanded } = state
-  const matchesKind = item => !pageKind || pageKind === item.kind
-  const matchesSection = item => matches(pageQuery, item.name, item.context)
-  const tabs = current.sections.filter(item => item.sectionKind === 'tab' && matchesSection(item))
-  const pages = current.pages.filter(page => matchesKind(page) &&
-    (matches(pageQuery, page.name, pagePath(page), page.path, page.source) ||
-      tabs.some(tab => tab.parentId === page.id))
-  )
-  const menuPages = pages.filter(page => page.kind === 'menu')
-  const routePages = pages.filter(page => page.kind === 'route')
-  const rows = rowSort(menuPages, pageSort, pageMetric).flatMap(page => {
-    if (!vocabularyExpanded && !pageQuery.trim()) return [page]
-    return [page, ...rowSort(tabs.filter(tab => tab.parentId === page.id), pageSort, pageMetric)]
-  })
-  const drawers = current.sections.filter(item => item.sectionKind === 'drawer' &&
-    matchesKind(item) && matchesSection(item))
-  rows.push(...rowSort([...routePages, ...drawers], pageSort, pageMetric))
-  renderTable($('#all-pages'), rows, pageColumns, pageCell, {
-    caption: '页面访问、访客与有效曝光，组内按所选指标排序', sort: state.pageSort, type: 'page', grouped: true
-  })
-  const detailCount = rows.length - pages.length
-  const supplementaryMenu = menuPages.some(page => page.id === OPS_CATALOG.vocabulary.id) ? '（含备注补充的单词库）' : ''
-  $('#page-count').textContent = `显示 ${menuPages.length} 个菜单页面${supplementaryMenu}、${routePages.length} 个业务跳转页、${detailCount} 项页签与抽屉明细`
+  const rows = current.pages.filter(page => matches(state.pageQuery, roles[page.role].label, page.path))
+  const total = combine(rows)
+  $('#page-count').innerHTML = `<span>共 ${rows.length} 个菜单页面</span><span>访问量 ${format(total.count)} 次</span><span>访客数 ${format(total.actors.size)} 人</span>`
+  renderTable($('#all-pages'), rows, pageColumns, pageCell, { caption: '菜单页面访问统计', type: 'page' })
+}
+
+function noButtons() {
+  return Object.keys(current.totalsByRole).every(role => role === 'student')
+    ? '本期学生端仅统计菜单访问。' : '所选菜单本期仅统计页面访问。'
+}
+
+function renderFeatureOptions() {
+  const options = {
+    bank_scope: ['全部题库范围', bankScopes],
+    subject: ['全部科目', subjects],
+    homework_type: ['全部作业类型', typesFor(state.dimensions.subject)],
+    vocabulary_scope: ['全部词库类型', vocabularyScopes]
+  }
+  for (const select of $$('[data-dim]')) {
+    const key = select.dataset.dim
+    const [title, values] = options[key]
+    const available = current.features.some(row => row.dimensions[key])
+    select.parentElement.hidden = !available
+    select.replaceChildren(new Option(title, ''), ...values.map(value => new Option(value, value)))
+    select.value = state.dimensions[key] || ''
+  }
 }
 
 function renderFeatures() {
   closeFeatureHelp()
-  const features = current.features.filter(feature =>
-    (!state.featurePage || feature.page.id === state.featurePage) &&
-    matches(state.featureQuery, feature.label, feature.page.name, pagePath(feature.page), feature.id,
-      describeFeature(feature.id))
+  const { dimensions, featureQuery, mode } = state
+  const paths = current.features.filter(row =>
+    Object.entries(dimensions).every(([key, value]) => row.dimensions[key] === value) &&
+    matches(featureQuery, row.label, row.summaryLabel, row.page.path, positionText(row), ...Object.values(row.dimensions))
   )
-  renderTable($('#all-features'), rowSort(features, state.featureSort, featureMetric), featureColumns, featureCell, {
-    caption: '按确认表 P0 和备注补充分组的功能使用数据', sort: state.featureSort, type: 'feature', grouped: 'priority'
+  const total = combine(paths)
+  const summary = mode === 'summary'
+  visibleFeatures = summary ? groupFeatures(paths) : paths
+  const scope = summary ? `${visibleFeatures.length} 项功能（${paths.length} 条统计路径）` : `${paths.length} 条统计路径`
+  $('#page-description').textContent = current.features.length ? viewNames.features.description : '本期功能分析仅涵盖教师端指定菜单。'
+  $('#feature-count').innerHTML = current.features.length
+    ? `<span>共 ${scope}</span><span>点击次数 ${format(total.count)} 次</span><span>点击人数 ${format(total.actors.size)} 人</span>`
+    : '当前范围无按钮统计项。'
+  $('#feature-filters').hidden = $('.feature-mode').hidden = !current.features.length
+  $('#clear-feature').disabled = !featureQuery && !Object.keys(dimensions).length
+  selectPressed('[data-mode]', 'mode', mode)
+  renderFeatureOptions()
+  renderTable($('#all-features'), visibleFeatures, featureColumns, featureCell, {
+    caption: '教师端功能按钮点击统计', type: 'feature', empty: current.features.length ? '' : noButtons()
   })
-  $('#feature-count').textContent = `显示 ${features.length} 项功能，共 ${current.features.length} 项`
-}
-
-function renderPageOptions() {
-  const select = $('#feature-page')
-  select.replaceChildren(new Option('全部位置', ''))
-  for (const page of current.featureContexts) {
-    select.add(new Option(pagePath(page), page.id))
-  }
-  if (![...select.options].some(option => option.value === state.featurePage)) state.featurePage = ''
-  select.value = state.featurePage
 }
 
 function renderMenuOptions() {
-  const select = $('#menu-filter')
-  select.replaceChildren(new Option('全部一级菜单', ''))
+  const groups = $('#menu-filter')
+  const leaf = $('#menu-page')
+  groups.replaceChildren(new Option('全部一级菜单', ''))
+  leaf.replaceChildren(new Option('全部菜单页面', ''))
   for (const [role, entries] of Object.entries(menus)) {
-    if (state.role !== 'all' && state.role !== role) continue
-    const group = document.createElement('optgroup')
-    group.label = roles[role].label
-    for (const [id, name] of entries) group.append(new Option(name, id))
-    select.append(group)
+    if (state.role !== 'all' && role !== state.role) continue
+    const optGroup = document.createElement('optgroup')
+    optGroup.label = roles[role].label
+    for (const [id, name] of entries) {
+      const disambiguate = state.role === 'all' && name === '首页'
+      optGroup.append(new Option(disambiguate ? roles[role].label + ' · ' + name : name, id))
+    }
+    groups.append(optGroup)
+    const candidates = pages[role].filter(page => !state.group || page.group === state.group)
+    if (!candidates.length) continue
+    const pageGroup = document.createElement('optgroup')
+    pageGroup.label = roles[role].label
+    for (const page of candidates) {
+      const disambiguate = state.role === 'all' && page.name === '首页'
+      pageGroup.append(new Option(disambiguate ? roles[role].label + ' · 首页' : page.name, page.id))
+    }
+    leaf.append(pageGroup)
   }
-  select.value = state.group
+  groups.value = state.group
+  leaf.value = state.menu
+  leaf.parentElement.hidden = !!state.group && leaf.options.length === 2
 }
 
 function renderOverview() {
@@ -461,10 +436,12 @@ function renderOverview() {
   renderChartKey()
   renderChart()
   renderShare()
-  renderTable($('#top-pages'), rowSort(current.pages, { key: 'pv', direction: -1 }, pageMetric).slice(0, 5),
-    pageColumnsCompact, (page, key) => pageCell(page, key, true), { caption: '访问量最高的五个页面' })
-  renderTable($('#top-features'), rowSort(current.features, { key: 'click', direction: -1 }, featureMetric).slice(0, 5),
-    featureColumnsCompact, (feature, key) => featureCell(feature, key, true), { caption: '点击量最高的五个核心功能' })
+  const top = rows => [...rows].sort((a, b) => b.count - a.count).slice(0, 5)
+  visibleFeatures = top(groupFeatures(current.features))
+  $('#view-features').hidden = !current.features.length
+  renderTable($('#top-pages'), top(current.pages), pageColumnsCompact, pageCell, { caption: '访问量最高的五个菜单页面' })
+  renderTable($('#top-features'), visibleFeatures, featureColumnsCompact, (row, key) => featureCell(row, key, true),
+    { caption: '点击次数最高的五个功能', empty: noButtons() })
 }
 
 function renderActiveView() {
@@ -478,21 +455,21 @@ function renderActiveView() {
 }
 
 function updateData(announce = true) {
-  current = summarize(state.start, state.end, state.role, state.group)
+  current = summarize(state.start, state.end, state.role, state.group, state.menu)
   const days = current.trend.length
-  previous = summarize(dateAt(state.start, -days), dateAt(state.start, -1), state.role, state.group)
+  previous = summarize(dateAt(state.start, -days), dateAt(state.start, -1), state.role, state.group, state.menu)
   state.selectedDay = null
+  if (!current.features.length && state.metric.startsWith('click')) state.metric = 'pv'
   $('#date-label').textContent = shortDate(state.start) + ' – ' + shortDate(state.end)
   $('#date-start').value = state.start
   $('#date-end').value = state.end
   selectPressed('[data-role]', 'role', state.role)
   selectPressed('[data-days]', 'days', state.end === end ? String(days) : '')
   renderMenuOptions()
-  renderPageOptions()
   renderActiveView()
   if (announce) {
     const roleLabel = state.role === 'all' ? '全部访问端' : roles[state.role].label
-    const scope = state.group ? roleLabel + ' / ' + menuNames[state.group] : roleLabel
+    const scope = state.menu ? current.pages[0].path : state.group ? roleLabel + ' / ' + menuNames[state.group] : roleLabel
     $('#filter-announcement').textContent = `${scope}，${state.start} 至 ${state.end}，共 ${format(current.totals.pv)} 次页面访问`
   }
 }
@@ -573,84 +550,101 @@ function detailStats(stats) {
 }
 
 function showPageDetail(id) {
-  const page = current.pages.find(row => row.id === id) ?? current.sections.find(row => row.id === id)
+  const page = current.pages.find(row => row.id === id)
   if (!page) return
   $('#detail-title').textContent = page.name
-  $('#detail-context').textContent = roles[page.role].label + ' / ' + pagePath(page)
-  const stats = [
-    ['访问量 PV', format(page.pv)], ['访客 UV', format(page.visitors.size)],
-    ['有效曝光', format(page.exposure)], ['曝光率', percent(page.exposure, page.pv)]
-  ]
-  const action = page.featureStats.size
-    ? `<a class="text-link" href="#features" data-filter-page="${page.id}">查看此页面的功能使用</a>`
-    : ''
-  const reference = page.path || page.source
-  const locationLabel = page.recordingWorkbench ? '工作台路径' : page.path ? '路由' : '菜单组件'
-  const location = reference ? `${locationLabel} <code>${reference}</code>` : ''
-  const scopeNote = page.recordingWorkbench
-    ? '从题库列表或题目管理进入「修改录题」后，在工作台编辑已有题库的页面统计访问和曝光。'
-    : ''
-  const note = [location, scopeNote, action].filter(Boolean).join('<br>')
-  $('#detail-body').innerHTML = detailStats(stats) + (note ? `<p class="dialog-note dialog-context">${note}</p>` : '')
+  $('#detail-context').innerHTML = `${roles[page.role].label} / ${page.path}　<span>${state.start} 至 ${state.end}</span>`
+  const action = page.features.length
+    ? `<br><a class="text-link" href="#features" data-filter-page="${page.id}">查看此页面的功能使用</a>` : ''
+  $('#detail-body').innerHTML = detailStats([['访问量（PV）', format(page.count)], ['访客数（UV）', format(page.actors.size)]]) +
+    `<p class="dialog-note">进入、刷新或返回该菜单页面各计 1 次。搜索、筛选、翻页不增加访问量。统计期内同一账号只计 1 人。</p>
+    <p class="dialog-note dialog-context">菜单标识 <code>${page.id}</code>${action}</p>`
   dialog.showModal()
 }
 
-function showFeatureDetail(id, context) {
-  const feature = current.features.find(row => row.id === id && row.page.id === context)
-  if (!feature) return
-  $('#detail-title').textContent = feature.label
-  $('#detail-context').textContent = roles[feature.role].label + ' / ' + pagePath(feature.page)
-  const stats = [
-    ['曝光人数', format(feature.exposed.size)], ['点击量', format(feature.click)], ['点击人数', format(feature.clicked.size)],
-    ['点击率', percent(feature.clicked.size, feature.exposed.size)]
-  ]
-  if (feature.success !== null) {
-    stats.push(['成功次数', format(feature.success)], ['点击成功率', percent(feature.success, feature.click)])
-  }
-  const breakdown = feature.breakdown.size ? '<div id="preview-breakdown" class="table-scroll"></div>' : ''
-  const note = describeFeature(feature.id)
-  const resultNote = feature.success === null ? '' : ' 业务成功次数只计与点击关联的结果。'
-  $('#detail-body').innerHTML = `<div class="dialog-feature-note"><p>${note}</p></div>` + detailStats(stats) + breakdown +
-    `<p class="dialog-note">点击率 = 点击人数 ÷ 曝光人数。${resultNote}<br>事件键 <code>${feature.id}</code></p>`
-  if (breakdown) {
-    const bankPreview = feature.id === 'bank_exam_preview'
-    const dimension = bankPreview ? '预览入口' : '作业类型'
-    const entries = bankPreview ? bankPreviewEntries : assignmentTypes
-    const rows = entries.map(([id, label]) => ({
-      label, ...feature.breakdown.get(id)
+function showFeatureDetail(uid) {
+  const row = visibleFeatures.find(feature => feature.uid === uid)
+  if (!row) return
+  $('#detail-title').textContent = row.label
+  $('#detail-context').innerHTML = `${roles[row.role].label} / ${row.page.path}　<span>${state.start} 至 ${state.end}</span>`
+  const paths = row.items || [row]
+  const details = paths.flatMap(item => {
+    const context = item.id.endsWith('_switch')
+      ? [item.dimensions.subject, item.label].filter(Boolean).join(' / ') : item.position
+    if (!item.breakdown.size) return [{ ...item, label: context }]
+    return [...item.breakdown].map(([entry, stats]) => ({
+      label: paths.length === 1 ? entry : context + ' / ' + entry, ...stats
     }))
-    const columns = [['label', dimension], ['exposed', '曝光人数'], ['click', '点击量'], ['clicked', '点击人数']]
-    renderTable($('#preview-breakdown'), rows, columns, (row, key) => key === 'label' ? row.label : featureCell(row, key), {
-      caption: `按${dimension}统计预览使用`
-    })
+  })
+  const showTable = details.length > 1
+  $('#detail-body').innerHTML = `<div class="dialog-feature-note"><b>${positionText(row)}</b><p>${row.note}</p></div>` +
+    detailStats([['点击次数', format(row.count)], ['点击人数', format(row.actors.size)]]) +
+    (showTable ? '<div id="preview-breakdown" class="table-scroll"></div>' : '') +
+    `<p class="dialog-note dialog-context">同一账号多次操作，点击次数累加，点击人数只计 1 人。<br>
+      菜单标识 <code>${row.page.id}</code>　功能标识 <code>${row.id}</code></p>`
+  if (showTable) {
+    renderTable($('#preview-breakdown'), details, [['label', paths.length === 1 ? '入口位置' : '业务场景'], ...clickColumns],
+      (item, key) => key === 'label' ? item.label : format(metricValue(item, key)), { caption: '各场景与入口的点击明细' })
   }
   dialog.showModal()
+}
+
+function clearFeatures() {
+  state.featureQuery = $('#feature-search').value = ''
+  state.dimensions = {}
+}
+
+function changeScope() {
+  state.pageQuery = $('#page-search').value = ''
+  clearFeatures()
+  updateData()
 }
 
 $('#page-search').addEventListener('input', event => {
   state.pageQuery = event.target.value
   renderPages()
 })
-$('#page-kind').addEventListener('change', event => {
-  state.pageKind = event.target.value
-  renderPages()
-})
 $('#menu-filter').addEventListener('change', event => {
   state.group = event.target.value
-  updateData()
+  state.menu = ''
+  changeScope()
+})
+$('#menu-page').addEventListener('change', event => {
+  state.menu = event.target.value
+  changeScope()
 })
 $('#feature-search').addEventListener('input', event => {
   state.featureQuery = event.target.value
   renderFeatures()
 })
-$('#feature-page').addEventListener('change', event => {
-  state.featurePage = event.target.value
+$('#feature-filters').addEventListener('change', event => {
+  const key = event.target.dataset.dim
+  if (!key) return
+  const value = event.target.value
+  const dims = state.dimensions
+  if (!value) delete dims[key]
+  else if (key === 'subject' || key === 'homework_type') {
+    delete dims.bank_scope
+    delete dims.vocabulary_scope
+    dims[key] = value
+    if (!typesFor(dims.subject).includes(dims.homework_type)) delete dims.homework_type
+  } else state.dimensions = { [key]: value }
   renderFeatures()
+})
+$('#clear-feature').addEventListener('click', () => {
+  clearFeatures()
+  renderFeatures()
+})
+$('#reset-all').addEventListener('click', () => {
+  Object.assign(state, { role: 'all', menu: '', group: '', start: dateAt(end, -6), end, metric: 'pv', mode: 'detail' })
+  state.pageSort.key = state.featureSort.key = null
+  changeScope()
 })
 
 const datePanel = $('#date-panel')
 const dateStart = $('#date-start')
 const dateEnd = $('#date-end')
+$('.date-note').textContent = '可选范围为 ' + min + ' 至 ' + end + '，含起止日期。'
 for (const input of [dateStart, dateEnd]) {
   input.min = min
   input.max = end
@@ -663,7 +657,7 @@ datePanel.addEventListener('beforetoggle', event => {
   dateEnd.value = state.end
   dateEnd.setCustomValidity('')
   const box = $('#date-trigger').getBoundingClientRect()
-  const panelTop = box.bottom + 8 + 233 < innerHeight ? box.bottom + 8 : Math.max(12, box.top - 241)
+  const panelTop = box.bottom + 268 < innerHeight ? box.bottom + 8 : Math.max(12, box.top - 268)
   datePanel.style.setProperty('--popover-top', panelTop + 'px')
   datePanel.style.setProperty('--popover-right', Math.max(12, innerWidth - box.right) + 'px')
 })
@@ -716,17 +710,18 @@ document.addEventListener('click', event => {
 
   const button = event.target.closest('button, a')
   if (!button) return
-  if (button.hasAttribute('data-toggle-vocabulary')) {
-    state.vocabularyExpanded = !state.vocabularyExpanded
-    renderPages()
-    $('[data-toggle-vocabulary]')?.focus()
-    return
-  }
-  const { role, days, metric, sort, sortKey, pageDetail, featureDetail, featureContext, filterPage } = button.dataset
+  const { role, days, metric, mode, sort, sortKey, pageDetail, featureDetail, filterPage } = button.dataset
   if (role && state.role !== role) {
     state.role = role
-    if (role !== 'all' && !menus[role].some(([id]) => id === state.group)) state.group = ''
-    updateData()
+    if (role !== 'all') {
+      if (!menus[role].some(([id]) => id === state.group)) state.group = ''
+      if (!pages[role].some(page => page.id === state.menu)) state.menu = ''
+    }
+    changeScope()
+  }
+  if (mode) {
+    state.mode = mode
+    renderFeatures()
   }
   if (days) {
     state.start = dateAt(end, 1 - Number(days))
@@ -738,7 +733,7 @@ document.addEventListener('click', event => {
   if (metric) {
     state.metric = metric
     state.selectedDay = null
-    selectPressed('[data-metric]', 'metric', metric)
+    renderChartKey()
     renderChart()
   }
   if (sort) {
@@ -749,14 +744,18 @@ document.addEventListener('click', event => {
     $(`[data-sort="${sort}"][data-sort-key="${sortKey}"]`)?.focus()
   }
   if (pageDetail) showPageDetail(pageDetail)
-  if (featureDetail) showFeatureDetail(featureDetail, featureContext)
+  if (featureDetail) showFeatureDetail(featureDetail)
   if (filterPage) {
-    state.featurePage = filterPage
-    state.featureQuery = ''
-    $('#feature-search').value = ''
-    $('#feature-page').value = filterPage
     dialog.close()
+    state.menu = filterPage
+    state.mode = 'detail'
+    changeScope()
   }
+  if (button.matches('#view-features')) {
+    clearFeatures()
+    state.mode = 'summary'
+  }
+  if (button.matches('#overview-view a[href="#pages"]')) state.pageQuery = $('#page-search').value = ''
 })
 
 chart.addEventListener('pointermove', event => {

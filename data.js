@@ -1,224 +1,201 @@
+// 离线演示。按北京时间生成模拟事件，先去除重传，再按所选范围合并账号集合。
 const OPS_DATA = (() => {
   const roles = {
     teacher: { label: '教师端', color: '#409eff', pool: 390, daily: 160, week: [1.02, 1.04, .92, .56, .48, 1.12, 1.16] },
-    student: { label: '学生端', color: '#67c23a', pool: 1480, daily: 670, week: [1.00, 1.08, .88, .69, .83, 1.14, 1.24] }
+    student: { label: '学生端', color: '#67c23a', pool: 1480, daily: 670, week: [1, 1.08, .88, .69, .83, 1.14, 1.24] }
   }
-
-  const { pages: catalog, menuNames, vocabulary, assignmentTypes, assignmentPreviews, vocabularySections } = OPS_CATALOG
-
-  const dateAt = (start, offset) => {
-    const date = new Date(start + 'T00:00:00Z')
-    return new Date(date.getTime() + offset * 86400000).toISOString().slice(0, 10)
-  }
-  const end = '2026-11-24'
+  const { pages, bankScopes, subjects, typesFor, vocabularyScopes, pathKey } = OPS_CATALOG
+  const catalog = Object.values(pages).flat()
+  const dateAt = (day, offset) => new Date(Date.parse(day + 'T00:00:00Z') + offset * 86400000).toISOString().slice(0, 10)
+  const end = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10)
   const min = dateAt(end, -29)
-  const firstDate = dateAt(end, -59)
-  const dates = Array.from({ length: 60 }, (_, index) => dateAt(firstDate, index))
+  const history = new Map()
 
-  let seed = 167819
-  function random() {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed / 4294967296
-  }
+  function mockEvents(date) {
+    // 日期作为种子，改变筛选条件不会重新抽取同一天的样本。
+    let seed = Number(date.replaceAll('-', ''))
+    const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
+    const pick = list => list[Math.floor(random() * list.length)]
+    const events = []
+    const weekday = (new Date(date).getUTCDay() + 6) % 7
 
-  function shuffle(items) {
-    for (let index = items.length - 1; index > 0; index--) {
-      const pick = Math.floor(random() * (index + 1))
-      ;[items[index], items[pick]] = [items[pick], items[index]]
+    function visit(page, actor_id) {
+      const base = { client: page.role, actor_id, menu_key: page.id }
+      const emit = fields => {
+        const offset = events.length
+        events.push({ ...base, event_id: date + '-' + offset,
+          occurred_at: Date.parse(date + 'T08:00:00+08:00') + offset * 1000, ...fields })
+      }
+      const click = (feature_key, dims = {}, entry_position) =>
+        emit({ event_name: 'feature_click', feature_key, ...dims, entry_position })
+
+      emit({ event_name: 'page_view' })
+      if (!page.features.length) return
+
+      if (page.group === 'teacher_bank') {
+        const scope = { bank_scope: random() < .62 ? bankScopes[0] : bankScopes[1] }
+        if (random() < .30) click('bank_scope_switch', scope)
+        if (random() < .38) {
+          const start = random() < .4 ? '工具栏' : '行内'
+          click('bank_exam_preview', scope, start)
+          if (random() < .16) click('bank_exam_preview', scope, start === '工具栏' ? '行内' : '工具栏')
+        }
+        if (random() < .25) click('bank_result_preview', scope)
+        const managed = random() < .38
+        if (managed) click('bank_question_manage', scope)
+        if (page.features.some(f => f.id === 'bank_recording_edit') && random() < .26)
+          click('bank_recording_edit', scope, managed ? '题目管理' : '题库列表')
+      } else if (page.id === 't_homework_all') {
+        if (random() < .46) {
+          click('homework_detail_open')
+          if (random() < .53) click('homework_grade_open')
+          if (random() < .22) {
+            click('homework_reassign_open')
+            if (random() < .72) click('homework_reassign_submit')
+          }
+        }
+        if (random() >= .55) return
+        click('homework_assign_open')
+        const subject = pick([...subjects, '雅思', '托福'])
+        const types = typesFor(subject)
+        const homework_type = random() < .19 ? types[0] : pick(types)
+        const dims = { subject, homework_type }
+        // 默认打开不产生类型切换。切回第一项前，用户先切到其他项。
+        if (homework_type !== types[0]) click('homework_type_switch', dims)
+        else if (random() < .26) {
+          click('homework_type_switch', { subject, homework_type: pick(types.slice(1)) })
+          click('homework_type_switch', dims)
+        }
+        if (random() < .57) click('homework_answer_preview', dims)
+        if (random() < .34) click('homework_result_preview', dims)
+        if (random() < .26) click('homework_draft_save', dims)
+        else if (random() < .86) click('homework_publish', dims)
+      } else if (page.id === 't_vocabulary') {
+        const scope = { vocabulary_scope: vocabularyScopes[0] }
+        const custom = { vocabulary_scope: vocabularyScopes[1] }
+        if (random() < .67) {
+          click('vocabulary_scope_switch', custom)
+          if (random() < .28) click('vocabulary_list_confirm', custom)
+          if (random() < .52) {
+            const source = pick(['行内', '页面内'])
+            click('vocabulary_upload_open', custom, source)
+            if (random() < .75) click('vocabulary_upload_confirm', custom, source)
+          }
+          if (random() < .40) {
+            click('vocabulary_word_create', custom)
+            if (random() < .84) click('vocabulary_word_confirm', custom)
+          }
+          if (random() >= .33) return
+          click('vocabulary_scope_switch', scope)
+        }
+        if (random() < .34) click('vocabulary_library_confirm', scope)
+      } else {
+        for (const feature of page.features) if (random() < .29) click(feature.id)
+      }
     }
-    return items
-  }
 
-  function sampleAudience(reachEstimate, active, scale) {
-    const reach = Math.min(active.length, Math.round(reachEstimate * scale * (.90 + random() * .20)))
-    const offset = Math.floor(random() * active.length)
-    const visitors = Array.from({ length: reach }, (_, index) => active[(offset + index) % active.length])
-    return sampleVisits(visitors)
-  }
-
-  function sampleVisits(visitors) {
-    const exposedVisitors = []
-    let pv = 0
-    let exposure = 0
-
-    for (const visitor of visitors) {
-      const visits = 1 + (random() < .47 ? 1 : 0) + (random() < .14 ? 1 : 0)
-      let seen = false
-      pv += visits
-      for (let index = 0; index < visits; index++) {
-        if (random() < .88) {
-          exposure++
-          seen = true
+    for (const [client, role] of Object.entries(roles)) {
+      const scale = role.week[weekday] * (.87 + random() * .25)
+      const pool = Array.from({ length: role.pool }, (_, i) => i)
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(random() * (i + 1))
+        ;[pool[j], pool[i]] = [pool[i], pool[j]]
+      }
+      const active = pool.slice(0, Math.round(role.daily * scale))
+      for (const page of pages[client]) {
+        const reach = Math.min(active.length, Math.round(page.reach * scale * (.91 + random() * .18)))
+        const start = Math.floor(random() * active.length)
+        for (let i = 0; i < reach; i++) {
+          const actor = active[(start + i) % active.length]
+          const repeats = 1 + (random() < .47) + (random() < .14)
+          for (let n = 0; n < repeats; n++) visit(page, actor)
         }
       }
-      if (seen) exposedVisitors.push(visitor)
     }
-
-    return { visitors, pv, exposure, exposedVisitors }
+    return events
   }
 
-  function sampleFeature([id, label, visibility, probability, successRate, entryPosition], visitors, assignmentType) {
-    const exposed = []
-    const clicked = []
-    let click = 0
-    let success = 0
+  const blank = () => ({ count: 0, actors: new Set() })
+  function merge(target, sample) {
+    target.count += sample.count
+    for (const actor of sample.actors) target.actors.add(actor)
+    return target
+  }
+  function combine(rows) {
+    return rows.reduce(merge, blank())
+  }
 
-    for (const visitor of visitors) {
-      if (random() >= visibility) continue
-      exposed.push(visitor)
-      if (random() >= probability) continue
-      clicked.push(visitor)
-      const attempts = random() < .15 ? 2 : 1
-      click += attempts
-      if (successRate) {
-        for (let attempt = 0; attempt < attempts; attempt++) {
-          if (random() < successRate) success++
-        }
-      }
+  function aggregateDay(events) {
+    const seen = new Set()
+    const byMenu = new Map()
+    for (const event of events) {
+      if (seen.has(event.event_id)) continue
+      seen.add(event.event_id)
+      const { client, actor_id, event_name, menu_key, feature_key, entry_position } = event
+      if (!byMenu.has(menu_key)) byMenu.set(menu_key, { views: blank(), clicks: new Map() })
+      const menu = byMenu.get(menu_key)
+      let stats
+      if (event_name === 'page_view') stats = menu.views
+      else if (event_name === 'feature_click') {
+        const key = pathKey(menu_key, feature_key, event)
+        if (!menu.clicks.has(key)) menu.clicks.set(key, new Map())
+        const entries = menu.clicks.get(key)
+        if (!entries.has(entry_position)) entries.set(entry_position, blank())
+        stats = entries.get(entry_position)
+      } else continue
+      stats.count++
+      stats.actors.add(client + ':' + actor_id)
     }
-
-    return { id, label, successRate, exposed, clicked, click, success, breakdownKey: assignmentType ?? entryPosition }
+    return byMenu
   }
 
-  function sampleSection([id, label, probability], context, visitors) {
-    return { id, label, context, ...sampleVisits(visitors.filter(() => random() < probability)) }
+  function dayData(date) {
+    if (!history.has(date)) history.set(date, aggregateDay(mockEvents(date)))
+    return history.get(date)
   }
 
-  function samplePage(page, active, scale) {
-    const { visitors, pv, exposure, exposedVisitors } = sampleAudience(page.reach, active, scale)
-    const sections = []
-    const assignmentEntry = page.features.find(([id]) => id === 'homework_assign_open')
-    const assign = assignmentEntry && sampleFeature(assignmentEntry, exposedVisitors)
-    if (assign) {
-      for (const type of assignmentTypes) {
-        sections.push(sampleSection(type, '作业管理 / 全部作业 → 布置作业抽屉', assign.clicked))
-      }
-    }
-    const features = page.features.flatMap(feature => {
-      const [id] = feature
-      if (id === assign?.id) return [assign]
-      if (assignmentPreviews.includes(id)) {
-        return sections.map(section => sampleFeature(feature, section.exposedVisitors, section.id))
-      }
-      const audience = assign && id !== 'homework_detail_open' ? assign.clicked : exposedVisitors
-      return [sampleFeature(feature, audience)]
-    })
-    if (page.id === vocabulary.id) {
-      const context = menuNames[page.groups[0]] + ' / ' + page.name
-      sections.push(...vocabularySections.map(section => sampleSection(section, context, visitors)))
-    }
-    return { page, visitors, pv, exposure, features, sections }
-  }
-
-  const history = Object.fromEntries(dates.map((date, index) => {
-    const weekday = (new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7
-    const samples = Object.fromEntries(Object.entries(roles).map(([id, role]) => {
-      const scale = role.week[weekday] * (.75 + .24 * (index / 59)) * (.92 + random() * .16)
-      const audience = shuffle(Array.from({ length: role.pool }, (_, actor) => id + actor))
-      const active = audience.slice(0, Math.round(role.daily * scale))
-      return [id, catalog[id].map(page => samplePage(page, active, scale))]
-    }))
-    return [date, samples]
-  }))
-
-  function newPageSummary(page, role) {
-    return { ...page, role, visitors: new Set(), pv: 0, exposure: 0, featureStats: new Map() }
-  }
-
-  function accumulatePageMetrics(target, sample) {
-    target.pv += sample.pv
-    target.exposure += sample.exposure
-    sample.visitors.forEach(visitor => target.visitors.add(visitor))
-  }
-
-  function accumulateFeature(target, sample) {
-    target.click += sample.click
-    if (target.success !== null) target.success += sample.success
-    sample.exposed.forEach(visitor => target.exposed.add(visitor))
-    sample.clicked.forEach(visitor => target.clicked.add(visitor))
-  }
-
-  function newFeatureSummary(sample) {
-    return {
-      click: 0, success: sample.successRate ? 0 : null,
-      exposed: new Set(), clicked: new Set()
-    }
-  }
-
-  function summarize(start, end, selectedRole, selectedGroup = '') {
-    const days = dates.filter(date => date >= start && date <= end)
-    const permittedRoles = selectedRole === 'all' ? Object.keys(roles) : [selectedRole]
-    const activeRoles = permittedRoles.filter(role => !selectedGroup ||
-      OPS_CATALOG.menus[role].some(([id]) => id === selectedGroup)
-    )
-    const totals = { pv: 0, uv: 0, exposure: 0, click: 0 }
+  function summarize(start, finish, selectedRole, group = '', menu = '') {
+    const matched = catalog.filter(page => (selectedRole === 'all' || page.role === selectedRole)
+      && (!group || page.group === group) && (!menu || page.id === menu))
+    const activeRoles = [...new Set(matched.map(page => page.role))]
     const totalsByRole = Object.fromEntries(activeRoles.map(role => [role, 0]))
-    const uniqueVisitors = new Set()
-    const contexts = new Map()
-    const sections = new Map()
-    const trend = days.map(date => {
-      const daily = {}
-      for (const role of activeRoles) {
-        const dayVisitors = new Set()
-        const metrics = { pv: 0, exposure: 0 }
-        for (const sample of history[date][role]) {
-          const { page } = sample
-          if (selectedGroup && !page.groups.includes(selectedGroup)) continue
-          if (!contexts.has(page.id)) contexts.set(page.id, newPageSummary(page, role))
-          const summary = contexts.get(page.id)
-          accumulatePageMetrics(summary, sample)
-          metrics.pv += sample.pv
-          metrics.exposure += sample.exposure
-          for (const visitor of sample.visitors) {
-            dayVisitors.add(visitor)
-            uniqueVisitors.add(visitor)
-          }
-          for (const section of sample.sections) {
-            if (!sections.has(section.id)) {
-              const isTab = page.id === vocabulary.id
-              sections.set(section.id, newPageSummary({
-                id: section.id, name: section.label, context: section.context, groups: page.groups,
-                kind: isTab ? 'menu' : 'route', sectionKind: isTab ? 'tab' : 'drawer',
-                parentId: page.id
-              }, role))
-            }
-            accumulatePageMetrics(sections.get(section.id), section)
-          }
-          for (const feature of sample.features) {
-            if (!summary.featureStats.has(feature.id)) {
-              summary.featureStats.set(feature.id, {
-                id: feature.id, label: feature.label, page, role,
-                ...newFeatureSummary(feature), breakdown: new Map()
-              })
-            }
-            const target = summary.featureStats.get(feature.id)
-            accumulateFeature(target, feature)
-            if (feature.breakdownKey) {
-              if (!target.breakdown.has(feature.breakdownKey)) {
-                target.breakdown.set(feature.breakdownKey, newFeatureSummary(feature))
-              }
-              accumulateFeature(target.breakdown.get(feature.breakdownKey), feature)
-            }
-            totals.click += feature.click
+    const contexts = matched.map(page => ({ ...page, ...blank() }))
+    const features = contexts.flatMap(page => page.features.map(feature => ({
+      ...feature, page, role: page.role, ...blank(),
+      breakdown: new Map(feature.entries.map(position => [position, blank()]))
+    })))
+    const byKey = new Map(features.map(row => [row.uid, row]))
+    const trend = []
+    for (let date = start; date <= finish; date = dateAt(date, 1)) {
+      const samples = dayData(date)
+      const daily = Object.fromEntries(activeRoles.map(role => [role, { views: blank(), clicks: blank() }]))
+      for (const page of contexts) {
+        const day = samples.get(page.id)
+        if (!day) continue
+        const metrics = daily[page.role]
+        merge(page, day.views)
+        merge(metrics.views, day.views)
+        for (const [key, entries] of day.clicks) {
+          const feature = byKey.get(key)
+          for (const [position, sample] of entries) {
+            merge(feature, sample)
+            merge(metrics.clicks, sample)
+            if (position) merge(feature.breakdown.get(position), sample)
           }
         }
-        totals.pv += metrics.pv
-        totals.exposure += metrics.exposure
-        totalsByRole[role] += metrics.pv
-        daily[role] = { ...metrics, uv: dayVisitors.size }
       }
-      return { date, daily }
-    })
-    totals.uv = uniqueVisitors.size
-    const scopedContexts = [...contexts.values()]
-    return {
-      totals, totalsByRole, trend,
-      pages: scopedContexts,
-      sections: [...sections.values()],
-      featureContexts: scopedContexts.filter(page => page.featureStats.size),
-      features: scopedContexts.flatMap(page => [...page.featureStats.values()])
+      for (const role of activeRoles) {
+        const { views, clicks } = daily[role]
+        totalsByRole[role] += views.count
+        daily[role] = { pv: views.count, uv: views.actors.size, click: clicks.count, clickers: clicks.actors.size }
+      }
+      trend.push({ date, daily })
     }
+    const views = combine(contexts)
+    const clicks = combine(features)
+    const totals = { pv: views.count, uv: views.actors.size, click: clicks.count, clickers: clicks.actors.size }
+    return { totals, totalsByRole, trend, pages: contexts, features }
   }
 
-  return { roles, catalog, dateAt, min, end, summarize }
+  return { roles, dateAt, min, end, summarize, combine, aggregateDay }
 })()

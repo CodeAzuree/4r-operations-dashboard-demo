@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>4R 运营看板 · P0 埋点树状图</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #fff;
+      color: #25374c;
+      font: 15px/1.45 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    main {
+      --joint: #94aac2;
+      --fork: 22px;
+      width: min(1340px, 96%);
+      margin: 0 auto;
+      padding: 24px 0 32px;
+    }
+    h1, h2 {
+      position: relative;
+      width: fit-content;
+      margin: 0 auto;
+      border-radius: 8px;
+      color: white;
+      white-space: nowrap;
+    }
+    h1 {
+      padding: 11px 25px;
+      background: #142e4b;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: .03em;
+    }
+    h1::after {
+      content: "";
+      position: absolute;
+      top: 100%;
+      left: 50%;
+      height: var(--fork);
+      border-left: 2px solid var(--joint);
+    }
+    .branches {
+      display: grid;
+      grid-template-columns: 34% 66%;
+      margin-top: var(--fork);
+    }
+    section {
+      position: relative;
+      padding: var(--fork) 12px 0;
+      --arm: 22px;
+    }
+    .pages {
+      --accent: #226cd3;
+      --ink: #184f9e;
+      --tint: #edf5ff;
+      --wire: #abc8ea;
+      --step: 44px;
+    }
+    .actions {
+      --arm: 16px;
+      --accent: #067e76;
+      --ink: #00695e;
+      --tint: #e4f7f3;
+      --wire: #9fcec6;
+      --step: 26px;
+    }
+    section::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      height: var(--fork);
+      width: 50%;
+      border-top: 2px solid var(--joint);
+    }
+    .pages::before {
+      right: 0;
+      border-left: 2px solid var(--joint);
+      border-top-left-radius: 10px;
+    }
+    .actions::before {
+      left: 0;
+      border-right: 2px solid var(--joint);
+      border-top-right-radius: 10px;
+    }
+    h2 {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      padding: 9px 18px;
+      background: var(--accent);
+      font-size: 17px;
+      font-weight: 600;
+    }
+    h2 span {
+      padding-left: 14px;
+      border-left: 1px solid #ffffff70;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1.1;
+    }
+    .trunk {
+      height: 19px;
+      margin: 0 50% 0 0;
+      border: solid var(--wire);
+      border-width: 0 1.5px 1.5px 0;
+      border-bottom-right-radius: 9px;
+    }
+    ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    li {
+      display: flex;
+      position: relative;
+      align-items: center;
+      min-height: var(--step);
+      padding-left: var(--arm);
+    }
+    li::before, li::after, li > ul::before {
+      content: "";
+      position: absolute;
+      pointer-events: none;
+    }
+    li::before {
+      left: 0;
+      top: 0;
+      bottom: 0;
+      border-left: 1.5px solid var(--wire);
+    }
+    li:first-child::before { top: 50%; }
+    li:last-child::before { bottom: 50%; }
+    li::after, li > ul::before {
+      top: 50%;
+      width: var(--arm);
+      border-top: 1.5px solid var(--wire);
+    }
+    li::after { left: 0; }
+    li > ul {
+      position: relative;
+      margin-left: var(--arm);
+    }
+    li > ul::before { right: 100%; }
+    .roles > li {
+      align-items: flex-start;
+      padding-top: 14px;
+    }
+    .roles > li::before { top: 0; }
+    .roles > li:last-child::before { bottom: auto; height: calc(14px + var(--step) / 2); }
+    .roles > li::after { top: calc(14px + var(--step) / 2); }
+    .roles > li > ul::before { top: calc(var(--step) / 2); }
+    .roles > li > ul > li:first-child::before { top: calc(var(--step) / 2); }
+    .roles > li > button { margin-top: calc((var(--step) - 26px) / 2); }
+    .roles > li > ul > li:has(ul) { padding-block: 5px; }
+    .roles > li > ul > li:first-child { padding-top: 0; }
+    .actions .banks > li + li { padding-top: 6px; }
+    .actions .banks > li > ul > li + li { padding-top: 4px; }
+    button {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 7px;
+      min-height: 26px;
+      border: none;
+      border-radius: 5px;
+      padding: 3px 8px;
+      color: var(--ink);
+      background: var(--tint);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 20px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    button::after {
+      content: "−";
+      color: var(--accent);
+      font: 500 14px/1 system-ui, sans-serif;
+    }
+    button[aria-expanded="false"]::after { content: "+"; }
+    button:hover, button:focus-visible { outline: 1px solid var(--accent); }
+    button:focus-visible { outline-offset: 2px; }
+    .roles > li > button {
+      background: white;
+      border: 1px solid var(--wire);
+      padding-block: 2px;
+    }
+    .point {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      min-height: 24px;
+      gap: 7px;
+      white-space: nowrap;
+    }
+    .point::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+    .point:is(button) {
+      color: inherit;
+      background: white;
+      padding-left: 0;
+      font-size: inherit;
+      font-weight: 500;
+    }
+    small {
+      font-size: 12px;
+      color: #627489;
+      font-weight: 400;
+    }
+    @media print, screen and (min-width: 801px) {
+      .actions .roles > li > ul > li.assignment-path,
+      .assignment-path > ul > .assignment-path {
+        display: block;
+        padding-block: 0 5px;
+      }
+      .assignment-path::after { top: 13px; }
+      .assignment-path > ul { margin: 5px 0 0 7px; }
+      .assignment-path > ul::before { display: none; }
+      .assignment-path > ul > li:first-child::before { top: 0; }
+      .assignment-path > ul > .assignment-path::before { bottom: auto; height: 13px; }
+      .subjects { --arm: 10px; }
+      .subjects > li + li { padding-top: 7px; }
+      .subjects > li > button { min-width: 62px; }
+      .subjects button.point { min-width: 114px; }
+      .assignment-buttons {
+        display: grid;
+        grid-template-columns: repeat(4, max-content);
+        gap: 0 10px;
+        font-size: 13px;
+      }
+      .assignment-buttons > li { padding: 0; }
+      .assignment-buttons > li::before,
+      .assignment-buttons > li::after { display: none; }
+      .assignment-buttons .point { gap: 4px; }
+      .assignment-buttons .point::before { width: 5px; height: 5px; }
+    }
+    @media screen {
+      button[aria-expanded="false"] + ul { display: none; }
+    }
+    @media screen and (max-width: 1320px) {
+      .pages, .actions { --arm: 13px; padding-inline: 6px; }
+      button { padding-inline: 6px; gap: 4px; }
+      body { font-size: 14px; }
+    }
+    @media screen and (min-width: 1111px) and (max-width: 1200px) {
+      .pages, .actions { --arm: 10px; }
+      button.point:has(small) {
+        display: grid;
+        grid-template-columns: 6px auto min-content;
+        gap: 0 5px;
+        padding-block: 3px;
+      }
+      button.point:has(small)::after { grid-row: 1; grid-column: 3; }
+      button.point small { grid-column: 2 / -1; line-height: 16px; }
+    }
+    @media screen and (max-width: 1110px) {
+      main { width: min(780px, 96%); }
+      .branches {
+        display: block;
+        position: relative;
+        margin-inline: 4px;
+      }
+      .branches::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 50%;
+        border-top: 1.5px solid var(--joint);
+      }
+      section { padding: 22px 0 0 20px; }
+      .actions, .pages { --step: 30px; }
+      .branches section::before {
+        left: 0;
+        top: 42px;
+        width: 20px;
+        height: 0;
+        border: 0;
+        border-top: 1.5px solid var(--joint);
+      }
+      section::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        border-left: 1.5px solid var(--joint);
+      }
+      .actions::after { bottom: auto; height: 42px; }
+      h2 { margin-left: 0; }
+      .trunk { width: 55px; margin-left: 0; height: 12px; }
+    }
+    @media screen and (max-width: 800px) {
+      main { padding-top: 14px; }
+      .pages, .actions { --arm: 14px; }
+      h1 { font-size: 17px; }
+      h2 { font-size: 15px; }
+      .branches .roles li {
+        display: block;
+        padding-block: 3px;
+      }
+      .branches li:has(ul) { padding-bottom: 6px; }
+      li > ul { margin: 2px 0 0 6px; }
+      li > ul::before { display: none; }
+      .branches .roles li::before { top: 0; }
+      .branches .roles li:last-child::before { height: 16px; }
+      .branches .roles li::after { top: 16px; }
+      .roles > li > button { margin-top: 0; }
+      .point { flex-wrap: wrap; row-gap: 1px; white-space: normal; }
+      .point small { white-space: normal; }
+      .point:is(button) { flex-wrap: nowrap; white-space: nowrap; }
+    }
+    @page { size: A3 portrait; margin: 10mm; }
+    @media print {
+      main { padding: 0; width: 100%; --fork: 15px; zoom: .75; }
+      .pages { --step: 49px; }
+      .actions { --step: 24px; }
+      button::after, button[aria-expanded="false"]::after { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>4R 运营看板 · P0 埋点</h1>
+    <div class="branches">
+      <section class="pages" aria-labelledby="pages-heading">
+        <h2 id="pages-heading">菜单页面埋点<span>PV · UV</span></h2>
+        <div class="trunk"></div>
+        <ul class="roles" id="pages"></ul>
+      </section>
+      <section class="actions" aria-labelledby="actions-heading">
+        <h2 id="actions-heading">功能按钮埋点<span>实际点击</span></h2>
+        <div class="trunk"></div>
+        <ul class="roles" id="actions"></ul>
+      </section>
+    </div>
+  </main>
+  <script>
+    const bankNames = ['雅思题库', '托福题库', '留学预备题库', 'SAT题库']
+    const group = (name, children) => ({ name, children })
+    const action = (name, source = '', children = []) => ({ name, source, children, point: true })
+
+    const menus = [
+      group('教师端', [
+        '首页', '数据看板',
+        group('题库管理', [...bankNames, '分类管理']),
+        group('作业管理', ['全部作业', '我的批改', '我布置的', '我的收藏', '我的草稿', '课中推题', '学情数据']),
+        group('入学测试', ['试卷管理', '考试记录']),
+        group('学员管理', ['学员列表', '成绩管理']),
+        group('教学资料', ['共享资料', '个人资料', '单词库'])
+      ]),
+      group('学生端', ['首页', '作业', '题库', '错题'])
+    ]
+
+    function bankActions(name) {
+      const hasWorkbench = name === '雅思题库' || name === '托福题库'
+      const preview = hasWorkbench ? '机考预览 / 预览' : '预览'
+      const scopes = ['系统题库', '分校题库']
+      return group(name, scopes.map(scope => {
+        const buttons = [action(preview, '工具栏 / 行内'), '结果页预览', '题目管理']
+        if (hasWorkbench) buttons.push(action('修改录题', '题库列表 / 题目管理'))
+        return action(scope, '', buttons)
+      }))
+    }
+
+    const assignmentTypes = ['题型训练', '题库作业', '整套模考', '自定义作业', '单词作业']
+    const assignmentButtons = ['发布', '预览', '结果页预览', '保存草稿']
+    const subjects = ['雅思', '托福', 'SAT', '留预', 'GRE']
+
+    function subjectActions(subject) {
+      const types = assignmentTypes.filter(type => !(subject === '留预' && type === '整套模考'))
+      return group(subject, types.map(type => action(type, '', assignmentButtons)))
+    }
+
+    const actions = [
+      group('教师端', [
+        group('题库管理', bankNames.map(bankActions)),
+        group('作业管理', [
+          group('全部作业', [
+            action('详情', '', [
+              action('查看作业详情报告', '参与学生'),
+              action('再次布置', '', ['确定'])
+            ]),
+            action('布置作业', '', subjects.map(subjectActions))
+          ])
+        ]),
+        group('入学测试', [
+          group('试卷管理', ['组卷', '发起测试', '预览']),
+          group('考试记录', ['查看报告'])
+        ]),
+        group('学员管理', [
+          group('学员列表', ['学情', '学员成绩']),
+          group('成绩管理', ['新增成绩'])
+        ]),
+        group('教学资料', [
+          group('单词库', [
+            action('系统词库', '', ['新建词库确认按钮']),
+            action('自定义词库', '', [
+              '新建单词表确认按钮',
+              action('批量上传', '行内 / 页面内', ['上传确认按钮']),
+              action('新建单词', '页面内', ['新建单词确认按钮'])
+            ])
+          ])
+        ])
+      ])
+    ]
+
+    function renderBranch(list, nodes) {
+      for (const node of nodes) {
+        const item = typeof node === 'string' ? { name: node, point: true } : node
+        const expandable = item.children?.length
+        const row = document.createElement('li')
+        const label = document.createElement(expandable ? 'button' : 'span')
+        label.textContent = item.name
+        if (item.point) label.className = 'point'
+        if (item.source) {
+          const source = document.createElement('small')
+          source.textContent = item.source
+          label.append(source)
+        }
+        row.append(label)
+        list.append(row)
+        if (expandable) {
+          const children = document.createElement('ul')
+          if (item.name === '题库管理') children.className = 'banks'
+          if (['作业管理', '全部作业'].includes(item.name) && list.closest('#actions')) {
+            row.className = 'assignment-path'
+          }
+          if (item.name === '布置作业') children.className = 'subjects'
+          if (item.children === assignmentButtons) {
+            children.className = 'assignment-buttons'
+            label.title = '切换至' + item.name
+          }
+          label.type = 'button'
+          label.setAttribute('aria-expanded', 'true')
+          label.addEventListener('click', () => {
+            label.setAttribute('aria-expanded', String(label.getAttribute('aria-expanded') !== 'true'))
+          })
+          row.append(children)
+          renderBranch(children, item.children)
+        }
+      }
+    }
+
+    renderBranch(document.getElementById('pages'), menus)
+    renderBranch(document.getElementById('actions'), actions)
+  </script>
+</body>
+</html>
